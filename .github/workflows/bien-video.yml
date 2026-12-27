@@ -1,0 +1,50 @@
+name: Kiểm tra biên video trên Android
+on:
+  pull_request:
+    paths: ['.github/workflows/bien-video.yml', '.github/media/**']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@f2beeb24e141e01a676f977032f5a29d81c9e27e
+        with:
+          distribution: temurin
+          java-version: '21.0.10+7.0.LTS'
+      - name: Tạo video tổng hợp
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y ffmpeg
+          mkdir -p app/src/main/assets
+          cd app/src/main/assets
+          sdr=(-color_primaries bt709 -colorspace bt709 -color_trc bt709 -color_range tv)
+          ffmpeg -v error -f lavfi -i testsrc2=s=320x180:r=12:d=1 -c:v libx264 -preset veryfast -movflags +faststart "${sdr[@]}" base.mp4
+          ffmpeg -v error -f lavfi -i testsrc2=s=8192x4320:r=2:d=1 -c:v libx264 -threads 2 -preset ultrafast -movflags +faststart "${sdr[@]}" large.mp4
+          ffmpeg -v error -f lavfi -i testsrc2=s=192x108:r=12:d=1 -c:v libaom-av1 -cpu-used 8 -movflags +faststart "${sdr[@]}" av1.mp4
+          for f in *.mp4; do
+            ffprobe -v error -show_entries stream=codec_name,width,height,color_transfer:format=duration,size -of compact "$f"
+            sha256sum "$f"
+          done
+      - name: Tạo APK cô lập không đăng nhập
+        run: |
+          echo 'b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          python3 ../.github/media/prepare.py
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          ./gradlew --no-daemon assembleDebug
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$apk")" = com.philong.zexen.boundary
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: boundary
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 1
+          if-no-files-found: error

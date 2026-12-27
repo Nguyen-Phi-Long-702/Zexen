@@ -63,3 +63,19 @@ jobs:
           test "$(apkanalyzer manifest debuggable "$apk")" = false
           apkanalyzer apk summary "$apk"
           sha256sum "$apk"
+      - name: Tạo bản kiểm tra giao diện
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          ./gradlew --no-daemon assembleDebug
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          apkanalyzer apk summary "$apk"
+          sha256sum "$apk"
+          stat -c '%s bytes' "$apk"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: Zexen-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 1

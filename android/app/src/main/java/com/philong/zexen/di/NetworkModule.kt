@@ -1,5 +1,6 @@
 package com.philong.zexen.di
 
+import com.philong.zexen.data.remote.api.AuthApi
 import com.philong.zexen.data.remote.api.HealthApi
 import dagger.Module
 import dagger.Provides
@@ -33,4 +34,7 @@ object NetworkModule {
     @Provides
     @Singleton
     fun healthApi(retrofit: Retrofit): HealthApi = retrofit.create(HealthApi::class.java)
+
+    @Provides
+    fun authApi(retrofit: Retrofit): AuthApi = retrofit.create(AuthApi::class.java)
 }

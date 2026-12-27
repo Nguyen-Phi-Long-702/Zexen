@@ -26,6 +26,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.philong.zexen.R
+import com.philong.zexen.presentation.auth.EmailScreen
+import com.philong.zexen.presentation.auth.EmailViewModel
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -35,7 +37,7 @@ private object Launch
 private object Login
 
 @Composable
-fun ZexenNavigation() {
+fun ZexenNavigation(email: EmailViewModel) {
     val controller = rememberNavController()
     NavHost(controller, startDestination = Launch, modifier = Modifier.safeDrawingPadding()) {
         composable<Launch> {
@@ -60,12 +62,7 @@ fun ZexenNavigation() {
             }
         }
         composable<Login> {
-            Text(
-                stringResource(R.string.login),
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                fontSize = 34.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            EmailScreen(email) { controller.popBackStack() }
         }
     }
 }

@@ -44,10 +44,14 @@ internal object Probe {
         }
         val file = File(context.filesDir, "data/source.mp4")
         file.parentFile!!.mkdirs()
+        if (mode == "control" || mode == "software") {
+            return@withContext FileProvider.getUriForFile(context, "com.philong.zexen.boundary.files",
+                File(file.parentFile, "repeat.mp4"))
+        }
         val asset = when(mode) {
             "decoder" -> "large.mp4"
             "av1" -> "av1.mp4"
-            "noise" -> "noise.mp4"
+            "noise", "coverOnly" -> "noise.mp4"
             else -> "base.mp4"
         }
         context.assets.open(asset).use { input -> file.outputStream().use { input.copyTo(it) } }
@@ -62,6 +66,24 @@ internal object Probe {
         when (mode) {
             "video50" -> pad(file, 52428800L)
             "videoOver" -> pad(file, 52428801L)
+        }
+    }
+
+    fun count(file: File, output: Boolean) {
+        val extractor = android.media.MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            extractor.selectTrack(0)
+            var samples = 0
+            var last = -1L
+            while (extractor.sampleTime >= 0) {
+                samples++
+                last = maxOf(last, extractor.sampleTime)
+                if (!extractor.advance()) break
+            }
+            record("output=$output frames=$samples lastUs=$last")
+        } finally {
+            extractor.release()
         }
     }
 

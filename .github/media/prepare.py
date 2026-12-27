@@ -65,3 +65,20 @@ change(files, 'verify(codecs.findDecoderForFormat(video) != null)', '''val decod
             verify(decoder != null)''')
 change(files, 'val tracks =', 'Probe.record("tracks=${extractor.trackCount} output=$output")\n        val tracks =')
 change(files, 'verify(codec != MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION', 'Probe.record("track=$codec color=${video.intOrNull(MediaFormat.KEY_COLOR_TRANSFER)}")\n        verify(codec != MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION')
+change(export, 'val source = inspect(input)', 'val source = inspect(input)\n        Probe.count(input, false)')
+change(export, 'val end = moovEnd(output)', 'Probe.count(output, true)\n        val end = moovEnd(output)')
+change(export, 'val fallback = transcode(context, input, target,', '''val fallback = if (Probe.mode == "coverOnly") {
+            input.copyTo(target)
+            false
+        } else transcode(context, input, target,''')
+change(export, '.setEncoderFactory(encoder)', '''.setEncoderFactory(encoder)
+        .apply {
+            if (Probe.mode == "software") {
+                val decoder = androidx.media3.transformer.DefaultDecoderFactory.Builder(context)
+                    .setMediaCodecSelector(androidx.media3.exoplayer.mediacodec.MediaCodecSelector.PREFER_SOFTWARE)
+                    .build()
+                setAssetLoaderFactory(androidx.media3.transformer.DefaultAssetLoaderFactory(
+                    context, decoder, androidx.media3.common.util.Clock.DEFAULT, null,
+                    androidx.media3.datasource.DataSourceBitmapLoader(context)))
+            }
+        }''')

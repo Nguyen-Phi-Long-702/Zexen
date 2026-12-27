@@ -87,3 +87,37 @@ Người phát triển trực hằng ngày qua Zalo cá nhân kể cả khi khô
 - Ngày 2–3 dùng thông tin tài khoản trên để đối chiếu lại quyền CI và hạn mức. Mỗi lần chạy ghi giờ, commit, toolchain, gói/vùng, dữ liệu thử, bước chạy, kỳ đo, đơn vị, dự kiến, thực tế và lỗi đã lược thông tin riêng.
 - Ngày 7–10 dùng ba nguồn đã chọn để kiểm trên Galaxy A15. Ngày 11/44 thay giả định dung lượng bằng số đo và cập nhật dự báo cho 1.050 lượt.
 - Ngày 15 hoàn chỉnh thông báo và kiểm kênh Zalo riêng. Ngày 43 cần chứng minh backup hằng ngày, ngày 51–52 thử phục hồi theo C13.
+
+## Ngày công 2 · Cloud và khung backend
+
+Ngày 27/12/2026, giờ Việt Nam. Đầu vào là `main` sạch tại `c5e75f3`, khớp GitHub. Đã triển khai backend và kết nối Supabase. G02 còn chờ bằng chứng thanh toán Cloudinary. Không mở API nghiệp vụ hoặc nhận dữ liệu người dùng.
+
+### Mã nguồn và kiểm tra trên cloud
+
+- [Kiểm tra đầu vào](../backend/internal/middleware/input_test.go) và [giới hạn tốc độ](../backend/internal/middleware/limit_test.go) dùng DTO giả và đồng hồ điều khiển được. Đã kiểm tra key trùng, sai hoa thường, trường lồng, JSON dư, Unicode lỗi, NFC, độ sâu 8, body 65.536 byte, query 4.096 byte, cursor 2.048 byte, header 16.384 byte và phía vượt giới hạn. Kiểm tra burst, sát biên và đúng biên một phút, cạnh tranh, nhiều khóa, trọng số và trần 4.096 khóa. Bộ đếm trong RAM mất khi khởi động lại.
+- [Kiểm tra API](../backend/cmd/api/main_test.go) dùng HTTP giả lập Supabase. Một RPC trả policy đóng và lease 60 giây cho kết quả ready 200. Thiếu khóa, lỗi HTTP, redirect, lỗi kết nối, JSON sai, phản hồi quá 2 MiB và timeout 3 giây trả 503. Kiểm tra no-store, request ID và không trả dữ liệu lỗi riêng. [Kiểm tra kết nối](../backend/cmd/api/transport_test.go) trên Go thật cho thấy parser trả 431 dạng text, header dở bị đóng, JSON hợp lệ trả 204, JSON chậm trả 408 và multipart kéo dài 11 giây trả 204. Chỉ một lần ghi vào bộ đếm giả. Chưa đối chiếu DB hay upload media thật.
+- [Workflow](../.github/workflows/backend.yml) chạy trên runner chuẩn Ubuntu 24.04 x64, checkout 6.0.2, setup-go 6.3.0, golangci-lint-action 9.2.0 khóa theo SHA, golangci-lint 2.5.0, [Go 1.24.13](../backend/go.mod), CGO bật, GOTOOLCHAIN=local, không cache hoặc tải artifact lên. Chưa sử dụng SDK JWT hay Cloudinary. Go 1.24 đã ngoài vòng hỗ trợ. Rủi ro [vòng đời Go](https://go.dev/doc/devel/release) và [jwx v2 không còn được bảo trì](https://github.com/lestrrat-go/jwx/blob/develop/v4/SECURITY.md) cần quyết định trước G10.
+
+| Commit và log Actions | Thời gian theo log / phút làm tròn | Kết quả |
+|---|---|---|
+| [62cde79](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52095413069) | 28 giây / 1 | Lint phát hiện hai lỗi Close và Decode(nil). Các bước sau bị bỏ qua. |
+| [cd57caf](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52095541328) | 69 giây / 2 | Sau sửa, verify, lint, vet, 10 test với race và build đạt. Riêng build mất 10,334 giây. |
+| [16f6df6](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52096517984/job/161087307452) | 77 giây / 2 | Lặp lại đạt, lint 0 lỗi, 10/10 test với race, build 11,585 giây, module không trôi. Binary thiếu DB vẫn trả health 200 và ready 503. |
+
+Trên runner, từ lệnh chạy binary tới phản hồi health đầu tiên là 9,520 ms, gồm cả chi phí gọi công cụ đo. Lần gọi tiếp theo mất 0,376 ms. Số liệu dưới đây lấy từ binary, tách khỏi tiến trình chạy test với race. Startup đo từ đầu main đến khi lắng nghe. Cận trên p95 là bucket của histogram độ trễ lập lịch từ khi process bắt đầu, số mẫu nhỏ.
+
+| Môi trường | Startup / xử lý health (µs) | RSS / HeapAlloc / HeapInuse / StackInuse (byte) | NumGC / PauseTotalNs | Goroutine | Cận trên p95 (µs) / số mẫu |
+|---|---|---|---|---|---|
+| Actions | 371 / 33 | 11.313.152 / 757.328 / 1.343.488 / 360.448 | 0 / 0 | 3 | 81,92 / 8 |
+| Render | 480 / 47 | 11.055.104 / 798.056 / 1.400.832 / 360.448 | 0 / 0 | 3 | 10,24 / 5 |
+
+### Triển khai và bàn giao
+
+- Ba lần CI dùng runner Linux tiêu chuẩn trên repo công khai. Không tạo artifact. Thời gian lấy theo log job, chưa phải số phút ghi nhận trên hóa đơn.
+- Bản `16f6df6` chạy trên Render Free Singapore. Từ 17:44:44 tới 17:45:54 mất 70 giây. Lệnh [sh render-build.sh](../backend/render-build.sh) chạy từ 17:44:49, báo build thành công 17:45:30, gồm tải compiler khoảng 11 giây. Host có Go 1.27.5, compiler được chọn, binary và runtime đều là Go 1.24.13. Start `./bin/api` lắng nghe `0.0.0.0:$PORT`. Đây là lần khởi động sau build, chưa đo thức dậy sau sleep.
+- Đã chọn [After CI Checks Pass](https://render.com/docs/deploys) trên `main`, root `backend`. Render tính cả neutral/skipped là đạt. Lần đầu là First Deploy sau khi xác minh CI, chưa chứng minh trigger tự động bằng một thay đổi backend tiếp theo.
+- Render nhóm dịch vụ hiện có trong `zexen-backend / Production`. Base URL cho Ngày 3–6 là `https://zexen.onrender.com/api/v1`. Trước khi cấu hình, Edge đọc [health](https://zexen.onrender.com/api/v1/health) trả `{"status":"ok"}` và [ready](https://zexen.onrender.com/api/v1/ready) trả `SERVICE_UNAVAILABLE` có request ID, không thấy SQL hay khóa. Actions xác nhận mã 503 khi thiếu cấu hình.
+- Đã chạy [migration](../backend/migrations/001_runtime_policy.sql) trên Supabase Free Singapore. SQL Editor trả 12 dòng kiểm chứng. Schema `extensions` có `vector 0.8.2` và `pg_trgm 1.6`. Kiểm tra `l2_normalize(vector)` trong transaction đạt. Phiên SQL dùng `public, extensions`. RPC dùng `search_path=""`, `prosecdef=false`. Kiểm tra ACL của PUBLIC và `has_function_privilege` cho thấy PUBLIC, anon và authenticated không có EXECUTE, service_role có EXECUTE.
+- [Mẫu môi trường](../backend/.env.example) chỉ có PORT và biến mẫu. Render cấp PORT. Đã đặt SUPABASE_URL và SUPABASE_SECRET_KEY riêng cho Web Service. Lần triển khai lại bản `16f6df6` sau cập nhật môi trường chuyển sang Live lúc 18:10:59. Edge đọc health trả `ok`, ready trả `ready` với `version=unreviewed`, `upload_allowed=false`, `playback_allowed=false` và `lease_ttl_seconds=60`, khớp cả bốn trường SQL. Bộ giới hạn dùng địa chỉ kết nối, bỏ qua header IP do client gửi. Nhiều người sau cùng proxy có thể dùng chung bộ đếm.
+- Đã kiểm tra gói và hạn mức trên dashboard trước khi sử dụng. GitHub, Render và [Supabase](https://supabase.com/docs/guides/platform/billing-on-supabase) cho phép chạy trong mức miễn phí, không yêu cầu thêm thẻ. Không bật thanh toán hay dùng thử có phí. Trước Ngày 10 cần đọc lại usage dùng chung và kỳ tính ở từng dashboard.
+- Cloudinary có môi trường Image and Video Free đang hoạt động. Dashboard hiển thị hạn mức 25 credits trong 30 ngày. Theo [tài liệu vùng](https://cloudinary.com/documentation/image_upload_api_reference), mặc định là Mỹ và tùy chọn EU/AP dành cho Enterprise. Đây là suy luận theo gói, giao diện chưa ghi vùng riêng. [Gói Free](https://cloudinary.com/pricing) không yêu cầu thẻ, nhưng trang Billing chưa xác nhận trực tiếp tình trạng thẻ. Chưa gọi API media và chưa cho phép tải lên hoặc phát.

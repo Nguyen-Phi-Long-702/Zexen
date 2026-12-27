@@ -16,7 +16,9 @@ internal fun checkMediaFactories(context: Context) {
         .setMuxerFactory(InAppMp4Muxer.Factory())
         .build()
 
-    val builder = DefaultPreloadManager.Builder(context) { null }
+    val builder = DefaultPreloadManager.Builder(context) {
+        DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_NOT_PRELOADED
+    }
     val manager = builder.build()
     builder.buildExoPlayer().release()
     manager.release()

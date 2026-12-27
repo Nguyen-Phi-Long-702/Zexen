@@ -37,7 +37,9 @@ jobs:
           java -version
           java -XshowSettings:properties -version 2>&1 | grep -F 'java.runtime.version = 21.0.10+7'
           echo 'b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          sdk_bin="$ANDROID_HOME/cmdline-tools/latest/bin"
+          echo "$sdk_bin" >> "$GITHUB_PATH"
+          "$sdk_bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
           cat "$ANDROID_HOME/platforms/android-36/source.properties"
       - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306
         id: gradle

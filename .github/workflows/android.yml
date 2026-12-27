@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-java@f2beeb24e141e01a676f977032f5a29d81c9e27e
         with:
           distribution: temurin
-          java-version: '21.0.10+7'
+          java-version: '21.0.10+7.0.LTS'
       - name: Kiểm tra công cụ
         run: |
           echo "$GITHUB_SHA"

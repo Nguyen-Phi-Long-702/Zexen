@@ -8,6 +8,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.system.ErrnoException
 import android.system.OsConstants
 import java.io.ByteArrayOutputStream
@@ -106,6 +107,22 @@ internal fun inspect(file: File, source: VideoInfo? = null): VideoInfo {
         return VideoInfo(size, rotation, duration, codec, audio)
     } finally {
         extractor.release()
+    }
+}
+
+internal fun previewFrame(input: File, size: Size): Bitmap? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(input.absolutePath)
+        if (Build.VERSION.SDK_INT >= 27) {
+            retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 540, 960)
+        } else if (size.width.toLong() * size.height <= 1280 * 720) {
+            retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        } else null
+    } catch (_: RuntimeException) {
+        null
+    } finally {
+        retriever.release()
     }
 }
 

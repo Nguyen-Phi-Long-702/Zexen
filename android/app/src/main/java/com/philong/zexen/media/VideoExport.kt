@@ -33,7 +33,7 @@ internal data class PreparedVideo(
 )
 
 internal suspend fun prepareVideo(
-    context: Context, uri: Uri, directory: File, progress: (Int?) -> Unit
+    context: Context, uri: Uri, directory: File, progress: (Int?, Bitmap?) -> Unit
 ): PreparedVideo = withContext(Dispatchers.IO) {
     val input = File(directory, "source")
     val output = File(directory, "video.mp4")
@@ -46,7 +46,10 @@ internal suspend fun prepareVideo(
         stage = Problem.UNSUPPORTED
         val source = inspect(input)
         stage = Problem.EXPORT
-        val fallback = transcode(context, input, output, source.size.fitted(), progress)
+        val preview = previewFrame(input, source.size)
+        val fallback = transcode(context, input, output, source.size.fitted()) { percent ->
+            progress(percent, preview)
+        }
         input.delete()
         ensureActive()
         val info = inspect(output, source)
@@ -104,7 +107,7 @@ private suspend fun transcode(
         val holder = ProgressHolder()
         while (!done.isCompleted) {
             val available = transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE
-            progress(if (available) holder.progress else null)
+            progress(holder.progress.takeIf { available && it in 0..99 })
             delay(200)
         }
         done.await()

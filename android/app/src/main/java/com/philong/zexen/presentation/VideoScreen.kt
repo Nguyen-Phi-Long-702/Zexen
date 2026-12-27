@@ -1,6 +1,7 @@
 package com.philong.zexen.presentation
 
 import android.content.ActivityNotFoundException
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,7 +46,7 @@ import kotlinx.coroutines.withContext
 private sealed interface Phase {
     data object Pick : Phase
     data object Reading : Phase
-    data class Exporting(val percent: Int?) : Phase
+    data class Exporting(val percent: Int?, val preview: Bitmap?) : Phase
     data class Ready(val result: PreparedVideo) : Phase
     data class Failed(val problem: Problem) : Phase
 }
@@ -82,7 +83,9 @@ internal fun VideoScreen(exit: () -> Unit) {
         work = scope.launch {
             val directory = File(context.cacheDir, "export-" + UUID.randomUUID())
             try {
-                val result = prepareVideo(context, uri, directory) { phase = Phase.Exporting(it) }
+                val result = prepareVideo(context, uri, directory) { percent, preview ->
+                    phase = Phase.Exporting(percent, preview)
+                }
                 phase = Phase.Ready(result)
                 awaitCancellation()
             } catch (failure: MediaFailure) {
@@ -101,8 +104,10 @@ internal fun VideoScreen(exit: () -> Unit) {
         try {
             picker.launch(PickVisualMediaRequest(PickVisualMedia.VideoOnly))
         } catch (_: ActivityNotFoundException) {
+            discard()
             phase = Phase.Failed(Problem.READ)
         } catch (_: SecurityException) {
+            discard()
             phase = Phase.Failed(Problem.READ)
         }
     }
@@ -179,6 +184,12 @@ internal fun VideoScreen(exit: () -> Unit) {
                 }
                 else -> {
                     val reading = current == Phase.Reading
+                    (current as? Phase.Exporting)?.preview?.let { preview ->
+                        val width = (LocalConfiguration.current.screenHeightDp * 0.27f).coerceIn(96f, 190f)
+                        Image(preview.asImageBitmap(), null, Modifier.width(width.dp)
+                            .aspectRatio(9f / 16f).clip(RoundedCornerShape(28.dp)),
+                            contentScale = ContentScale.Crop)
+                    }
                     Heading(if (reading) "Đang đọc video" else "Đang chuẩn bị video")
                     Text(if (reading) "Đang kiểm tra định dạng, thời lượng và kích thước tệp."
                         else "Điện thoại đang nén video và tạo ảnh bìa.",

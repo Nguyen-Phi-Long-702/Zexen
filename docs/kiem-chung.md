@@ -172,7 +172,7 @@ Mỗi APK debug 17.104.509 byte. Đã kiểm SHA-256 cả ZIP và APK trước c
 
 Trên máy ảo Pixel 4 API 29 được chủ dự án chọn, hệ thống báo versionCode 1, versionName 1.0, min 26, target 35. Không có sẵn ứng dụng trước khi cài. Tại `e564a8d`, nhấn Bắt đầu chuyển đến Đăng nhập, Back quay về. [Ảnh trước sửa](android/dang-nhap-truoc.png) cho thấy vùng nền trắng chỉ phủ quanh tiêu đề. Đã đặt Surface phủ toàn màn hình, gỡ bản debug cũ theo xác nhận rồi cài mới `7feeab3` do khác chứng thư. Đã kiểm lại [Khởi động](android/khoi-dong.png) → [Đăng nhập](android/dang-nhap.png) → [Back](android/quay-lai.png), không còn hai mảng nền. Các ảnh chụp được thu ở tỉ lệ 40%. Chưa kiểm cài đè, API 26, máy thật hoặc đăng nhập. Trình duyệt chặn mở trực tiếp HTML cục bộ, nên phần đối chiếu demo chỉ dựa trên mã nguồn gốc.
 
-Lệnh đổi giao diện được công cụ thiết bị tiếp nhận nhưng hệ thống vẫn báo `night=no`, `mNightModeLocked=true` và cấu hình `notnight`. Đã trả yêu cầu về sáng. Khi mở lại ứng dụng có lần ADB chờ quá hạn, màn hình khởi động hiện lại sau đó. Không dùng lần chạy này làm số đo hiệu năng. Chưa có ảnh chế độ tối.
+Trên bản debug, lệnh đổi giao diện được công cụ thiết bị tiếp nhận nhưng hệ thống vẫn báo `night=no`, `mNightModeLocked=true` và cấu hình `notnight`. Khi mở lại ứng dụng có lần ADB chờ quá hạn, màn hình khởi động hiện lại sau đó. Không dùng lần chạy này làm số đo hiệu năng.
 
 ### Chứng thư, OAuth và bàn giao
 
@@ -180,6 +180,24 @@ Lệnh đổi giao diện được công cụ thiết bị tiếp nhận nhưng 
 
 Supabase Free hiển thị 0/50.000 MAU và 0,05/5 GB egress trước khi cấu hình. Đã lưu Web client làm audience trong [Google provider](https://supabase.com/docs/guides/auth/social-sign-in/auth-google). Sau khi tải lại Sign In / Providers, Google hiển thị ENABLED. Không bật bỏ qua nonce hay cho phép thiếu email. Luồng dự kiến trao đổi ID token native, chưa đăng ký callback trình duyệt. Chưa kiểm đăng nhập, nonce hoặc phiên thật.
 
-Workflow quản trị trong kho Private chỉ chạy thủ công lần đầu trên main để tạo PKCS12 mã hóa. Lúc kiểm tra, mục Repository secrets báo chưa có secret nên chưa chạy tạo chứng thư. Chưa có bản sao mã hóa hoặc SHA-1 ổn định để tạo Android client cho `com.philong.zexen`. Trong kho ứng dụng, GitHub đã xác nhận lưu quy tắc nhánh `main` cho môi trường `android-signing`. Job ký tách riêng, không checkout, chỉ nhận APK từ job kiểm tra cùng lượt thủ công trên main với SHA đã duyệt. Chưa cấp khóa ký. Bản debug dùng để kiểm giao diện. Không phát cho tester.
+### Ký và cài APK demo
 
-**Chưa đạt Ngày 3.** Có thể bàn giao tổ hợp công cụ và số đo cho Ngày 11/48. Ngày 5–7 chưa có APK ký ổn định để thử Google và media trên máy thật. T14, G02 và G10 còn mở.
+- Trước khi tạo chứng thư, GitHub Pro hiển thị compute đã dùng 0,02/18 USD, storage 0/2 GB, phần giảm trừ bằng toàn bộ 0,39 USD đã ghi nhận. Kho Private chạy workflow quản trị `dd82d59` lần 1, attempt 1 trên main, job thành công trong 15 giây. Artifact riêng 4.576 byte hết hạn ngày 03/01/2027. Đã đối chiếu SHA-256 của ZIP và chứng thư, lưu bản PKCS12 mã hóa ngoài Git và tách mật khẩu khỏi bản sao. Đã thu hồi secret tạm ở kho Private sau khi ký thành công.
+- Môi trường `android-signing` của kho ứng dụng chỉ cho nhánh `main`. Đã kiểm tra quy tắc qua GitHub API, hai secret ký và biến SHA-1 công khai. Job ký không checkout, chỉ nhận APK từ job kiểm tra cùng lượt thủ công với SHA đã duyệt.
+- [Lượt ký tại 7f3b920](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52127473169) dùng cache 548.935.621 byte. Job kiểm tra 173,72 giây, Gradle 149,944 giây, lint và unit 1/1 đạt. Release chưa ký trùng SHA-256 với `7feeab3`. Job ký 8,07 giây, apksigner xác nhận v2 và v3. Hai job làm tròn thành 4 phút trên runner tiêu chuẩn công khai.
+- ZIP trung gian 11.414.591 byte trong một ngày. [ZIP chứa APK ký](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52127473169/artifacts/17983990180) 11.456.303 byte trong bảy ngày, hết hạn lúc 22 giờ 09 ngày 03/01/2027, giờ Việt Nam. Cùng ZIP riêng, ba artifact mới tối đa khoảng 2,05 GiB-giờ theo thời hạn. Không tính cache trong số này.
+
+| Thuộc tính | Giá trị |
+|---|---|
+| APK | `Zexen.apk`, 12.153.633 byte, tạo ngày 27/12/2026 |
+| Package và phiên bản | `com.philong.zexen`, versionCode 1, versionName 1.0, min 26, target 35, không debug |
+| SHA-256 ZIP ký | `b083f4ac19db0ea8ff02530ee28e15fbf8fe03b03550c2091edc1dd4783c58ce` |
+| SHA-256 APK ký | `ddbb9d997cc14dcec9bea99a5a0b42b6992b4a9ae01e265ddf9583de6493ff6a` |
+| SHA-1 chứng thư | `1D:DD:04:6A:5A:0C:CE:7B:01:26:7D:6B:39:74:6D:0A:16:70:64:3F` |
+| SHA-256 chứng thư | `03b964ae8a4d2b0a54dcab32e36b1c98bc5b505072e28fcf9129d960f75a0513` |
+
+Google Auth Platform báo tạo thành công Zexen Android. Mở lại trang Client ID for Android và đối chiếu package, SHA-1 với bảng trên. Cả hai khớp. Chứng thư của APK ký cũng khớp SHA-1 và SHA-256 từ job quản trị.
+
+Đã kiểm SHA-256 của ZIP, APK và bản debug hiện có trên Pixel 4 API 29 trước khi thay bản debug. Sau khi cài mới, SHA-256 của `base.apk` trên máy ảo trùng với APK ký. Package Manager xác nhận phiên bản và không có cờ DEBUGGABLE. Ở cả hai chế độ, nhấn Bắt đầu mở Đăng nhập và Back trở về Khởi động. Kiểm tra tối bằng công tắc Dark theme trong Display, xác nhận `night=yes`. [Khởi động tối](android/khoi-dong-toi.png) và [Đăng nhập tối](android/dang-nhap-toi.png) có nền tối, chữ sáng. Biểu tượng thanh trạng thái vẫn đen và đồng hồ đứng ở 8 giờ 57. Màn Display của Android cũng gặp vấn đề tương phản này. Chưa xác định nguyên nhân. Đã trả hệ thống về sáng, xác nhận `night=no`, `notnight` và ứng dụng ở màn Khởi động.
+
+**Chưa đủ bằng chứng nghiệm thu Ngày 3 trên điện thoại thật.** Có thể bàn giao APK ký và cấu hình OAuth cho Ngày 5–7, tổ hợp công cụ và số đo cho Ngày 11/48. Chưa kiểm đăng nhập, cài đè phiên bản trước, PR từ fork hay tương phản thanh trạng thái trên máy thật. T14, G02 và G10 còn mở.

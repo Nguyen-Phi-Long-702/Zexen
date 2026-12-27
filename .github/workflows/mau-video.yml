@@ -1,0 +1,49 @@
+name: Tạo mẫu video
+on:
+  pull_request:
+    paths: ['.github/workflows/mau-video.yml']
+permissions: {}
+jobs:
+  clips:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Tạo mẫu tổng hợp và đọc metadata
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y ffmpeg
+          mkdir clips
+          cd clips
+          source_video() {
+            local size="$1" duration="$2"
+            shift 2
+            ffmpeg -v error -f lavfi -i "testsrc2=s=$size:r=24:d=$duration" "$@"
+          }
+          sdr=(-color_primaries bt709 -colorspace bt709 -color_trc bt709 -color_range tv)
+          avc=(-c:v libx264 -preset veryfast -crf 30 -movflags +faststart)
+          source_video 810x1440 5 -f lavfi -i anullsrc=r=48000:cl=stereo -t 5 -c:a aac "${avc[@]}" "${sdr[@]}" portrait.mp4
+          source_video 640x360 3 "${avc[@]}" "${sdr[@]}" silent.mp4
+          ffmpeg -v error -i silent.mp4 -c copy -metadata:s:v:0 rotate=90 rotated.mp4
+          source_video 320x240 1 -c:v libvpx-vp9 -deadline realtime "${sdr[@]}" sample.webm
+          source_video 320x240 1 "${avc[@]}" unknown.mp4
+          for transfer in smpte2084 arib-std-b67; do
+            source_video 320x240 1 "${avc[@]}" -color_primaries bt2020 -colorspace bt2020nc -color_trc "$transfer" "$transfer.mp4"
+          done
+          for t in 60 61; do
+            source_video 320x180 "$t" "${avc[@]}" "${sdr[@]}" "limit$t.mp4"
+          done
+          source_video 320x240 1 -c:v ffv1 unsupported.mkv
+          head -c 400 silent.mp4 > truncated.mp4
+          for f in *.mp4 *.webm *.mkv; do
+            sha256sum "$f"
+            if [[ "$f" != truncated.mp4 ]]; then
+              ffprobe -v error -show_entries stream=codec_name,width,height,color_transfer,color_space,color_range:stream_side_data=rotation:format=size,duration -of compact "$f"
+            fi
+          done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: clips
+          path: clips/
+          retention-days: 1
+          if-no-files-found: error

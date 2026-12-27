@@ -29,6 +29,7 @@ jobs:
           ffmpeg -v error -f lavfi -i testsrc2=s=320x180:r=12:d=1 -c:v libx264 -preset veryfast -movflags +faststart "${sdr[@]}" base.mp4
           ffmpeg -v error -f lavfi -i testsrc2=s=8192x4320:r=2:d=1 -c:v libx264 -threads 2 -preset ultrafast -movflags +faststart "${sdr[@]}" large.mp4
           ffmpeg -v error -f lavfi -i testsrc2=s=192x108:r=12:d=1 -c:v libaom-av1 -cpu-used 8 -movflags +faststart "${sdr[@]}" av1.mp4
+          ffmpeg -v error -f lavfi -i 'nullsrc=s=1280x720:r=4:d=1,geq=random(1)*255:128:128' -c:v libx264 -preset veryfast -crf 16 -movflags +faststart "${sdr[@]}" noise.mp4
           for f in *.mp4; do
             ffprobe -v error -show_entries stream=codec_name,width,height,color_transfer:format=duration,size -of compact "$f"
             sha256sum "$f"

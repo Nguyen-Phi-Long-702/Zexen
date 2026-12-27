@@ -47,6 +47,7 @@ internal object Probe {
         val asset = when(mode) {
             "decoder" -> "large.mp4"
             "av1" -> "av1.mp4"
+            "noise" -> "noise.mp4"
             else -> "base.mp4"
         }
         context.assets.open(asset).use { input -> file.outputStream().use { input.copyTo(it) } }
@@ -70,6 +71,7 @@ internal object Probe {
             override fun onGetSize() = 0L
             override fun onWrite(offset: Long, size: Int, data: ByteArray): Int {
                 record("write=$size limit=ENOSPC")
+                mode = "retry"
                 throw android.system.ErrnoException("write", android.system.OsConstants.ENOSPC)
             }
             override fun onRelease() { thread.quitSafely() }

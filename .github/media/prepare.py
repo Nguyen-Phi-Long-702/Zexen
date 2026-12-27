@@ -22,7 +22,8 @@ paths.write_text('<paths><files-path name="samples" path="data/"/></paths>')
 copy("../.github/media/Probe.kt", src / "media")
 main = src / "MainActivity.kt"
 change(main, 'enableEdgeToEdge()', 'enableEdgeToEdge()\n        com.philong.zexen.media.Probe.initialize(this)')
-change(main, 'ZexenNavigation(email)', 'com.philong.zexen.presentation.VideoScreen { finish() }')
+change(main, 'import androidx.compose.foundation.layout.fillMaxSize', 'import androidx.compose.foundation.layout.fillMaxSize\nimport androidx.compose.foundation.layout.safeDrawingPadding')
+change(main, 'ZexenNavigation(email)', 'androidx.compose.foundation.layout.Box(Modifier.safeDrawingPadding()) { com.philong.zexen.presentation.VideoScreen { finish() } }')
 screen = src / "presentation/VideoScreen.kt"
 change(screen, 'val picker = rememberLauncherForActivityResult', '''LaunchedEffect(Unit) {
         Probe.fixture(context)?.let { select(it) }
@@ -56,6 +57,8 @@ change(export, '.setMuxerFactory(InAppMp4Muxer.Factory())', '.setMuxerFactory(Pr
 change(export, 'val image = thumbnail(output, info, jpeg)', 'val image = thumbnail(output, info, jpeg, context)')
 change(files, 'info: VideoInfo, jpeg: File): Bitmap', 'info: VideoInfo, jpeg: File, context: android.content.Context): Bitmap')
 change(files, 'jpeg.outputStream().use { bytes.writeTo(it) }', '(if (Probe.mode == "proxyJpeg") Probe.limited(context) else jpeg.outputStream()).use { bytes.writeTo(it) }')
+change(files, 'if (bytes.size() in', 'Probe.record("quality=$quality bytes=${bytes.size()}")\n                if (bytes.size() in')
+change(files, 'retriever.getFrameAtTime(minOf', 'Probe.record("coverUs=${minOf(1_000_000L, info.durationUs / 2)}")\n        retriever.getFrameAtTime(minOf')
 change(files, 'verify(declared <= SOURCE_LIMIT', 'Probe.record("declared=$declared")\n        verify(declared <= SOURCE_LIMIT')
 change(files, 'verify(codecs.findDecoderForFormat(video) != null)', '''val decoder = codecs.findDecoderForFormat(video)
             Probe.record("mime=$codec size=$size transfer=${video.intOrNull(MediaFormat.KEY_COLOR_TRANSFER)} decoder=$decoder")

@@ -133,3 +133,53 @@ Trên runner, từ lệnh chạy binary tới phản hồi health đầu tiên l
 - [Render Free](https://render.com/docs/free) trên Hobby có 512 MB RAM, 750 giờ dịch vụ miễn phí mỗi tháng cho workspace, [500 phút pipeline](https://render.com/docs/build-pipeline) và [5 GB outbound](https://render.com/docs/outbound-bandwidth). Nhiều dịch vụ cùng chia sẻ hạn mức.
 - [Supabase Free](https://supabase.com/pricing) có 500 MB DB mỗi dự án, 5 GB egress và 5 GB cached egress. [Số dự án miễn phí](https://supabase.com/docs/guides/platform/billing-on-supabase) tính theo vai trò quản trị.
 - Cloudinary có môi trường Image and Video Free đang hoạt động, hạn mức [25 credits](https://cloudinary.com/documentation/billing_and_plans) dùng chung cho lưu trữ, truyền tải và chuyển đổi trong 30 ngày. Bằng chứng không thẻ và không bật thanh toán do chủ tài khoản xác nhận. Trang Billing không hiển thị trường này. Theo [tài liệu vùng](https://cloudinary.com/documentation/image_upload_api_reference), mặc định là Mỹ và tùy chọn EU/AP dành cho Enterprise. Đây là suy luận theo gói, giao diện chưa ghi vùng riêng. Chưa gọi API media.
+
+## Ngày công 3 · Android và danh tính APK
+
+Ngày 27/12/2026, giờ Việt Nam. Bắt đầu từ `ed32f3d` trên `main`, cây làm việc và chỉ mục sạch, trùng GitHub. Bản mẫu có sẵn dùng target 36. [Cấu hình ứng dụng](../android/app/build.gradle.kts) giữ `com.philong.zexen`, min 26, đặt lại target 35, compile 36, Build Tools 36.0.0, versionCode 1 và versionName 1.0.
+
+### Phạm vi và cách kiểm
+
+- [Điều hướng](../android/app/src/main/java/com/philong/zexen/presentation/navigation/ZexenNavigation.kt) dùng Compose và route tuần tự hóa. Đối chiếu mã HTML, CSS và SVG ở trạng thái Khởi động của bản gốc ngoài repo. Logo 82 dp, khoảng cách 16 dp, chữ 44 sp, liên kết 15 sp và [Material Symbols Rounded](https://github.com/google/material-design-icons/blob/master/symbols/web/chevron_right/materialsymbolsrounded/chevron_right_24px.svg) 17 dp. Đích Đăng nhập chỉ có tiêu đề. Chưa triển khai biểu mẫu, đăng nhập hoặc tiếp nhận người dùng.
+- [Kiểm thử mạng](../android/app/src/test/java/com/philong/zexen/NetworkModuleTest.kt) dùng interceptor giả của OkHttp để kiểm phương thức, đường dẫn HTTPS, giải mã JSON và cấu hình không tự retry hoặc chuyển hướng. Không gọi Render. [Mẫu Media3](../android/app/src/test/java/com/philong/zexen/Media3Api.kt) chỉ kiểm biên dịch Transformer H.264/AAC, InAppMp4Muxer.Factory, preload và ExoPlayer. Chưa xuất tệp, phát video hay đo fast-start.
+- [Quy trình Android](../.github/workflows/android.yml) chạy trên Ubuntu 24.04 x64 tiêu chuẩn. PR chỉ có quyền đọc mã nguồn, không tham chiếu khóa trong job kiểm tra. Đánh giá bằng rà workflow và quyền ghi trong log push. Chưa thực nghiệm PR từ fork.
+- GitHub Pro hiển thị 0 USD/tháng, chưa thêm phương thức thanh toán. Lúc 20 giờ 21, compute đã dùng 0,02/18 USD, storage hiển thị 0/2 GB, chi phí Actions 0,25 USD được giảm hết. Đây là số trước lượt chạy Android, có thể đã làm tròn. [Runner tiêu chuẩn của repo công khai](https://docs.github.com/en/billing/concepts/product-billing/github-actions) thuộc diện miễn phí. Số giây dưới đây lấy từ mốc đầu và cuối log, phút làm tròn từng job để dự trù.
+
+### Các lượt kiểm tra trên cloud
+
+| Commit và log | Giây / phút | Kết quả |
+|---|---:|---|
+| [a78bf4d](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52115873563) | 3,35 / 1 | setup-java không khớp định danh bản LTS. |
+| [4da3f18](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52115978782) | 7,65 / 1 | JDK và checksum JAR đúng. Runner thiếu sdkmanager trong PATH. |
+| [5dd7677](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52116089578) | 222,66 / 4 | Lỗi compileDebugUnitTestKotlin do preload trả null. Đã sửa theo [API 1.9.0](https://github.com/androidx/media/blob/1.9.0/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/preload/DefaultPreloadManager.java). |
+| [e564a8d](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52116661579) | 303,39 / 6 | Không cache. Gradle 204,958 giây gồm lint, unit 1/1, release và tạo lockfile. Debug riêng 72 giây theo Gradle. |
+| [d0cc82f](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52118026568) | 178,08 / 3 | Build sạch với lockfile đã commit, không ghi lại. Gradle 159,715 giây, lint, unit 1/1 và manifest release đạt. |
+| [7feeab3](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52118645332) | 228,29 / 4 | Khôi phục cache phụ thuộc 548.935.621 byte, Gradle 145,620 giây, lint, unit 1/1 và manifest release đạt. Debug riêng 58 giây theo Gradle. Không chạy ký demo. |
+| [8f0ae05](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52124963546) | 196,88 / 4 | Khôi phục cùng cache, Gradle 176,908 giây, lint, unit 1/1 và manifest release đạt. SHA-256 release chưa ký trùng với 7feeab3. Đã bỏ xuất debug tự động. Bước chuyển APK và job ký đều được bỏ qua trên push. |
+
+Bảy lượt tương ứng 23 phút làm tròn. Hai bản d0cc82f và 7feeab3 dùng cùng lockfile, khác mã giao diện và một bước kiểm SDK. Không suy ra mức tiết kiệm cố định. Hai ZIP debug 16.356.758 và 16.356.880 byte, thời hạn một ngày, tối đa khoảng 0,73 GiB-giờ nếu tồn tại trọn 24 giờ. Cache tính riêng. Trước lượt cuối, Billing Overview vẫn hiển thị compute 0,02/18 USD và storage 0/2 GB. Đối soát lại quota trước lượt chạy mới.
+
+Đã kiểm trên runner với Temurin 21.0.10+7-LTS, command-line tools 12.0, platform 36 revision 2, [Gradle 9.3.1](../android/gradle/wrapper/gradle-wrapper.properties), [AGP 9.1.1, Kotlin tích hợp và plugin Compose/Serialization 2.2.10, Compose BOM 2025.12.00, KSP 2.3.6, Hilt 2.59.2](../android/gradle/libs.versions.toml). [Lockfile](../android/app/gradle.lockfile) có 189 mục trên các cấu hình compile/runtime đã giải quyết, gồm Kotlin stdlib 2.2.20 và 11 artifact Media3 1.9.0. SHA-256 của JAR ban đầu khác [checksum wrapper 9.3.1](https://services.gradle.org/distributions/gradle-9.3.1-wrapper.jar.sha256). Đã thay bằng JAR chính thức và kiểm SHA trên CI.
+
+### APK và giao diện
+
+| Commit | SHA-256 của APK debug | SHA-1 chứng thư debug |
+|---|---|---|
+| e564a8d | `a6437048500300bcadb351cb56057d414be944d65319bd185b2ce19189286f21` | `f0b4fbbd0b5280f2a5a53845a96ff09a90f4e776` |
+| 7feeab3 | `25896a2decb177ab2739e59e2d6d7d46119e8e5a39d6592e6fdcdf9eda9dc31d` | `a912340f4ac272e2535cb0f44d8dbfb7c63c0bcd` |
+
+Mỗi APK debug 17.104.509 byte. Đã kiểm SHA-256 cả ZIP và APK trước cài. Bản release chưa ký tại `7feeab3` có SHA-256 `26a9776e8769bda99c344aee0b17eacb0a02c99eda02df6bebda6240cbc7983f`. apkanalyzer xác nhận package, versionCode 1, versionName 1.0, min 26, target 35 và debuggable=false trên release. Không dùng chứng thư debug cho OAuth.
+
+Trên máy ảo Pixel 4 API 29 được chủ dự án chọn, hệ thống báo versionCode 1, versionName 1.0, min 26, target 35. Không có sẵn ứng dụng trước khi cài. Tại `e564a8d`, nhấn Bắt đầu chuyển đến Đăng nhập, Back quay về. [Ảnh trước sửa](android/dang-nhap-truoc.png) cho thấy vùng nền trắng chỉ phủ quanh tiêu đề. Đã đặt Surface phủ toàn màn hình, gỡ bản debug cũ theo xác nhận rồi cài mới `7feeab3` do khác chứng thư. Đã kiểm lại [Khởi động](android/khoi-dong.png) → [Đăng nhập](android/dang-nhap.png) → [Back](android/quay-lai.png), không còn hai mảng nền. Các ảnh chụp được thu ở tỉ lệ 40%. Chưa kiểm cài đè, API 26, máy thật hoặc đăng nhập. Trình duyệt chặn mở trực tiếp HTML cục bộ, nên phần đối chiếu demo chỉ dựa trên mã nguồn gốc.
+
+Lệnh đổi giao diện được công cụ thiết bị tiếp nhận nhưng hệ thống vẫn báo `night=no`, `mNightModeLocked=true` và cấu hình `notnight`. Đã trả yêu cầu về sáng. Khi mở lại ứng dụng có lần ADB chờ quá hạn, màn hình khởi động hiện lại sau đó. Không dùng lần chạy này làm số đo hiệu năng. Chưa có ảnh chế độ tối.
+
+### Chứng thư, OAuth và bàn giao
+
+Đã tạo dự án Google Cloud riêng sau khi xác nhận còn 8 suất. Trang Billing xác nhận dự án không liên kết tài khoản thanh toán. Không kích hoạt dùng thử. Google Auth Platform hiển thị ứng dụng External ở chế độ Testing, 0/100 người thử và client Zexen Web loại Web application. Data Access báo đã lưu đúng `openid`, `userinfo.email` và `userinfo.profile`. Hai nhóm quyền nhạy cảm và hạn chế trống. Chưa thêm người thử theo [ngoại lệ của Google cho ba quyền cơ bản](https://support.google.com/cloud/answer/15549945).
+
+Supabase Free hiển thị 0/50.000 MAU và 0,05/5 GB egress trước khi cấu hình. Đã lưu Web client làm audience trong [Google provider](https://supabase.com/docs/guides/auth/social-sign-in/auth-google). Sau khi tải lại Sign In / Providers, Google hiển thị ENABLED. Không bật bỏ qua nonce hay cho phép thiếu email. Luồng dự kiến trao đổi ID token native, chưa đăng ký callback trình duyệt. Chưa kiểm đăng nhập, nonce hoặc phiên thật.
+
+Workflow quản trị trong kho Private chỉ chạy thủ công lần đầu trên main để tạo PKCS12 mã hóa. Lúc kiểm tra, mục Repository secrets báo chưa có secret nên chưa chạy tạo chứng thư. Chưa có bản sao mã hóa hoặc SHA-1 ổn định để tạo Android client cho `com.philong.zexen`. Trong kho ứng dụng, GitHub đã xác nhận lưu quy tắc nhánh `main` cho môi trường `android-signing`. Job ký tách riêng, không checkout, chỉ nhận APK từ job kiểm tra cùng lượt thủ công trên main với SHA đã duyệt. Chưa cấp khóa ký. Bản debug dùng để kiểm giao diện. Không phát cho tester.
+
+**Chưa đạt Ngày 3.** Có thể bàn giao tổ hợp công cụ và số đo cho Ngày 11/48. Ngày 5–7 chưa có APK ký ổn định để thử Google và media trên máy thật. T14, G02 và G10 còn mở.

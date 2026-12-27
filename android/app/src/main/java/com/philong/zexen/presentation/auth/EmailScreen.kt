@@ -43,6 +43,14 @@ private val muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 @Composable
 fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
     val state by model.state.collectAsState()
+    var preparing by remember(state.signedIn) { mutableStateOf(false) }
+    val session = model.mediaOwner
+    if (preparing && session != null) {
+        key(session) {
+            com.philong.zexen.presentation.VideoScreen { preparing = false }
+        }
+        return
+    }
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
     var emailRegistration by remember { mutableStateOf(false) }
@@ -156,6 +164,7 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
                         Text("Đã đăng nhập", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                         Text(state.signedIn.orEmpty())
                         if (!state.googleSignedIn) Text("Email chưa được xác minh quyền sở hữu.", color = muted)
+                        Primary("Đăng video", true) { preparing = true }
                     }
                     else -> {
                         if (register) {
@@ -271,7 +280,7 @@ private fun Support() {
 }
 
 @Composable
-private fun LoginArt() {
+internal fun LoginArt() {
     val height = (LocalConfiguration.current.screenHeightDp * 0.19f).coerceIn(96f, 170f).dp
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp)) {
         val width = maxWidth

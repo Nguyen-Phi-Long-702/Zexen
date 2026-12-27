@@ -44,6 +44,7 @@ class EmailViewModel @Inject constructor(private val api: AuthApi) : ViewModel()
     private val current = MutableStateFlow(EmailState())
     val state = current.asStateFlow()
     private var credentials: AuthResponse? = null
+    internal val mediaOwner get() = credentials?.let { it.user.id to it.session.id }
     private var selectedGoogleId: String? = null
 
     fun clear() {

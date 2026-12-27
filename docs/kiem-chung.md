@@ -201,3 +201,29 @@ Google Auth Platform báo tạo thành công Zexen Android. Mở lại trang Cli
 Đã kiểm SHA-256 của ZIP, APK và bản debug hiện có trên Pixel 4 API 29 trước khi thay bản debug. Sau khi cài mới, SHA-256 của `base.apk` trên máy ảo trùng với APK ký. Package Manager xác nhận phiên bản và không có cờ DEBUGGABLE. Ở cả hai chế độ, nhấn Bắt đầu mở Đăng nhập và Back trở về Khởi động. Kiểm tra tối bằng công tắc Dark theme trong Display, xác nhận `night=yes`. [Khởi động tối](android/khoi-dong-toi.png) và [Đăng nhập tối](android/dang-nhap-toi.png) có nền tối, chữ sáng. Biểu tượng thanh trạng thái vẫn đen và đồng hồ đứng ở 8 giờ 57. Màn Display của Android cũng gặp vấn đề tương phản này. Chưa xác định nguyên nhân. Đã trả hệ thống về sáng, xác nhận `night=no`, `notnight` và ứng dụng ở màn Khởi động.
 
 **Chưa đủ bằng chứng nghiệm thu Ngày 3 trên điện thoại thật.** Có thể bàn giao APK ký và cấu hình OAuth cho Ngày 5–7, tổ hợp công cụ và số đo cho Ngày 11/48. Chưa kiểm đăng nhập, cài đè phiên bản trước, PR từ fork hay tương phản thanh trạng thái trên máy thật. T14, G02 và G10 còn mở.
+
+## Ngày công 4 · Schema và quyền xác thực
+
+Ngày 27/12/2026, giờ Việt Nam. Đầu vào là `main` sạch tại `1726218`, đã có migration 001. Ngày 3 chưa có bằng chứng trên điện thoại thật. Phần DB dùng đầu vào Ngày 2. Không mở tester.
+
+### Môi trường và điều kiện chạy
+
+- Supabase Free báo 2/2 dự án, DB 27/500 MB, egress 0,05/5 GB và 0/50.000 MAU trước kiểm thử. Chủ dự án duyệt dùng Zexen tạm cho PoC. SQL Editor đếm 0 người dùng Auth, 0 identity và 0 bảng public. Backend chỉ có health và ready, đọc policy đóng. Không có extension pg_graphql. Không thay đổi dự án khác.
+- Dashboard lưu Confirm Email OFF và thời hạn access token 900 giây. Auth API trả `mailer_autoconfirm=true`, đăng nhập bằng mật khẩu cho hai principal tạm đều trả 200 và `expires_in=900`. Email vẫn chưa chứng minh quyền sở hữu.
+- GitHub Pro trước lượt chạy hiển thị compute 0,03/18 USD, storage 0/2 GB, phí Actions phải trả 0 USD và chưa thêm phương thức thanh toán. Kho Private, workflow thủ công `d16000c`, lượt `52136372989` thành công từ 23 giờ 17 phút 40 đến 23 giờ 18 phút 11. Runner Ubuntu 24.04 tiêu chuẩn, không checkout hay tạo artifact. Ba secret tạm đã gỡ, kiểm đếm lại bằng API còn 0. Không push kho ứng dụng hay triển khai Render.
+
+### Kết quả T01, T10 và T12 trong phạm vi PoC
+
+| Phép kiểm | Kết quả quan sát |
+|---|---|
+| [Schema](../backend/migrations/002_auth.sql) và [RPC](../backend/migrations/003_auth_rpc.sql) tại `b0d7204` | PostgreSQL 17.12, SQL Editor vai trò postgres, chạy lần đầu trên schema ứng dụng trống sau 001. Có 6 bảng bật RLS và 6 hàm invoker gồm cả policy. Upload và playback vẫn false. |
+| [Phân quyền và giao dịch](../backend/tests/auth.sql) | Kiểm ACL trên 6 bảng, 6 hàm và bảng, sequence, hàm tạo mới cùng vai trò. service_role thực hiện admission, mở phiên 168 giờ và xử lý challenge. Không có quyền ghi role hoặc kéo dài phiên. Hai principal SQL giả, B chỉ được postgres gán admin trong giao dịch rollback. |
+| Fixture SQL | Chặn sai email giới hạn, claim trùng, dùng lại lời mời, username khác hoa thường, trùng subject hoặc session, FK phiên chéo, sai provider, thiếu acceptance, user bị ban, nonce sai và replay. Sau lỗi không còn admission dở hay invite bị consume. Fresh login đúng version cập nhật acceptance. EMAIL và GOOGLE ở đây dùng subject giả. |
+| Auth và PostgREST thật | Auth Admin đọc đúng một identity email cho mỗi tài khoản tạm. JWT A gọi Auth trả đúng A. Mỗi client thử đọc 6 bảng, tạo user B, đổi role A và gọi 3 RPC gồm mở phiên cho B. Anon bị chặn 11/11 bằng HTTP 401, JWT A 11/11 bằng HTTP 403, tất cả có mã SQL `42501`. service_role đọc 6 bảng trước và sau, gọi policy và nhận false khi consume challenge không tồn tại. Không có thay đổi dữ liệu ứng dụng. |
+| Dọn fixture | Workflow xóa đúng 2/2 principal vừa tạo. Truy vấn độc lập sau đó đếm 0 dòng ở auth.users, auth.identities, auth.sessions, auth.refresh_tokens, public.users, app_sessions, auth_invitations và app_auth_challenges. |
+
+### Bàn giao và giới hạn
+
+- Ngày 5–6 dùng SHA-256 hex chữ thường cho mã mời và nonce. `claim_invitation` trả mốc hết hạn tối đa 2 phút, giới hạn bởi hạn lời mời. Truyền nguyên mốc này cho `admit_user`. Nếu Auth lỗi, chỉ claim lại sau khi hết hạn và đã đối soát principal. Không giữ transaction khi gọi Auth. `admit_user` ghi user, profile, binding, consume invite và mở phiên cùng giao dịch. `open_app_session` dành cho fresh login. Backend phải tự xác minh nguồn gốc account, toàn bộ identity, JWT, session ID và version notice hiện hành. EMAIL lấy ID identity bất biến, GOOGLE lấy sub đã xác minh. Chưa kiểm guard Go, đăng nhập Google thật hay hai yêu cầu đồng thời.
+- [Thử phục hồi](../backend/tests/auth_restore.sql) tại `9617af9` đọc một principal và email identity giả vào bộ nhớ PostgreSQL, hoàn tác lần tạo đầu, nhập lại đúng user ID, identity ID, provider và provider ID. Không tạo session hoặc refresh token. Chỉ chứng minh quyền đọc và ghi với postgres trong cùng DB. Chưa chứng minh bản export mã hóa, credential đăng nhập hay import sang dự án biệt lập.
+- Ngày 11 cần chứng minh phục hồi liên dự án hoặc nhánh cấp lại có kiểm soát. Giữ maintenance và dừng worker, đối soát từng subject cũ với provider, subject đã duyệt, provenance, admission, notice và quyết định xóa hay thu hồi hiện hành. Admin xác minh độc lập rồi mới ghi mapping một-một sang principal mới và kiểm FK. Không ghép bằng email, không phục hồi session, challenge, lời mời hay tự cấp lại admin. Thiếu bằng chứng thì tiếp tục đóng. Ngày 51–52 phải diễn tập lại với gói phục hồi và quyền hiện hành. G03 và G09 còn mở.

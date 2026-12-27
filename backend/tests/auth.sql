@@ -28,6 +28,7 @@ begin
             end if;
         end loop;
         foreach f in array array['public.get_runtime_policy()', 'public.claim_invitation(text,text)',
+            'public.session_user_info(uuid,uuid)',
             'public.create_auth_challenge(text)', 'public.consume_auth_challenge(uuid,text)',
             'public.open_app_session(uuid,uuid,text,text,text,text)',
             'public.admit_user(uuid,uuid,text,text,text,text,text,text,timestamptz,text,text)']::regprocedure[] loop
@@ -72,6 +73,12 @@ begin
     end if;
     perform public.admit_user(a,sid,'EMAIL',subject_a,'Fixture_A','A','a@example.invalid',
                               code_a,lease,'v1','v1');
+    if public.session_user_info(a,sid) is distinct from
+        jsonb_build_object('id',a,'username','Fixture_A','display_name','A','avatar_url',null)
+       or public.session_user_info(b,sid) is not null
+       or public.session_user_info(a,gen_random_uuid()) is not null then
+        raise exception 'session owner or projection';
+    end if;
     if public.claim_invitation(code_a,'a@example.invalid') is not null then
         raise exception 'invite replay';
     end if;
@@ -133,6 +140,16 @@ begin
     reset role;
 
     update public.users set role='admin' where id=b;
+    update public.users set is_banned=true where id=a;
+    if public.session_user_info(a,sid) is not null then raise exception 'ban'; end if;
+    update public.users set is_banned=false, account_status='DELETING' where id=a;
+    if public.session_user_info(a,sid) is not null then raise exception 'deleting'; end if;
+    update public.users set account_status='ACTIVE' where id=a;
+    update public.app_sessions set created_at=now()-interval '168 hours', expires_at=now() where session_id=sid;
+    if public.session_user_info(a,sid) is not null then raise exception 'expired'; end if;
+    update public.app_sessions set created_at=now(), expires_at=now()+interval '168 hours',
+        revoked_at=now() where session_id=sid;
+    if public.session_user_info(a,sid) is not null then raise exception 'revoked'; end if;
     update public.users set is_banned=true where id=a;
     set local role service_role;
     begin

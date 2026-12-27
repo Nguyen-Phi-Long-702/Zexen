@@ -47,6 +47,9 @@ configurations.configureEach {
 }
 
 dependencies {
+    implementation(libs.androidx.credentials.core)
+    implementation(libs.androidx.credentials.play)
+    implementation(libs.googleid)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.navigation.compose)

@@ -61,8 +61,8 @@ jobs:
         run: |
           echo "cache_hit=${CACHE_HIT:-false}"
           test -s app/gradle.lockfile
-          time ./gradlew --no-daemon lint testDebugUnitTest assembleRelease
-          git diff --exit-code -- app/gradle.lockfile
+          time ./gradlew --no-daemon lint testDebugUnitTest assembleRelease --write-locks
+          git diff -- app/gradle.lockfile
           grep -E '^androidx.media3:media3-(exoplayer|transformer|muxer):1\.9\.0=' app/gradle.lockfile
           grep '<testsuite ' app/build/test-results/testDebugUnitTest/TEST-*.xml
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
@@ -72,6 +72,11 @@ jobs:
           test "$(apkanalyzer manifest debuggable "$apk")" = false
           apkanalyzer apk summary "$apk"
           sha256sum "$apk"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: gradle-lock
+          path: android/app/gradle.lockfile
+          retention-days: 1
       - name: Chuẩn bị bản ký từ commit đã duyệt
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

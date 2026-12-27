@@ -123,7 +123,8 @@ func Decode(body []byte, dst any) int {
 	if dec.Decode(dst) != nil || validate.Struct(dst) != nil {
 		return 422
 	}
-	if dec.Decode(nil) != io.EOF {
+	var extra json.RawMessage
+	if dec.Decode(&extra) != io.EOF {
 		return 400
 	}
 	return 0

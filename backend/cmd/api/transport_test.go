@@ -74,9 +74,8 @@ func TestTransport(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
 		body, err := io.ReadAll(resp.Body)
-		if err != nil || resp.StatusCode != status {
+		if closeErr := resp.Body.Close(); err != nil || closeErr != nil || resp.StatusCode != status {
 			t.Fatalf("want %d, got %d, err %v", status, resp.StatusCode, err)
 		}
 		t.Logf("transport %d body %.120q", resp.StatusCode, body)

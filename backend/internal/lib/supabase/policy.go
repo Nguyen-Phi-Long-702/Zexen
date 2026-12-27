@@ -38,14 +38,14 @@ func ReadPolicy(ctx context.Context, cfg config.Config) (Policy, bool) {
 	if err != nil {
 		return Policy{}, false
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
 		return Policy{}, false
 	}
 	const limit = 2 << 20
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	var policy Policy
-	if err != nil || len(body) > limit || middleware.Decode(body, &policy) != 0 ||
+	if closeErr := resp.Body.Close(); err != nil || closeErr != nil || len(body) > limit || middleware.Decode(body, &policy) != 0 ||
 		*policy.Upload || *policy.Playback || ctx.Err() != nil {
 		return Policy{}, false
 	}

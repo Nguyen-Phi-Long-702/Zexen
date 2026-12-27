@@ -1,0 +1,63 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: android
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@f2beeb24e141e01a676f977032f5a29d81c9e27e
+        with:
+          distribution: temurin
+          java-version: '21.0.10+7'
+      - name: Kiểm tra công cụ
+        run: |
+          echo "$GITHUB_SHA"
+          java -version
+          java -XshowSettings:properties -version 2>&1 | grep -F 'java.runtime.version = 21.0.10+7'
+          echo 'b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          cat "$ANDROID_HOME/platforms/android-36/source.properties"
+      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306
+        id: gradle
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+          key: android-linux-jdk21.0.10-7-${{ hashFiles('android/gradle/wrapper/*', 'android/gradle/libs.versions.toml', 'android/**/*.gradle.kts', 'android/**/gradle.lockfile') }}
+      - name: Lint, kiểm thử và tạo APK
+        env:
+          CACHE_HIT: ${{ steps.gradle.outputs.cache-hit }}
+        run: |
+          echo "cache_hit=${CACHE_HIT:-false}"
+          time ./gradlew --no-daemon --write-locks lint testDebugUnitTest assembleRelease
+          cat app/gradle.lockfile
+          grep '<testsuite ' app/build/test-results/testDebugUnitTest/TEST-*.xml
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          test "$(apkanalyzer manifest application-id "$apk")" = com.philong.zexen
+          test "$(apkanalyzer manifest min-sdk "$apk")" = 26
+          test "$(apkanalyzer manifest target-sdk "$apk")" = 35
+          test "$(apkanalyzer manifest debuggable "$apk")" = false
+          apkanalyzer apk summary "$apk"
+          sha256sum "$apk"

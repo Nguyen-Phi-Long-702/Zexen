@@ -1,0 +1,46 @@
+name: Kiểm tra HTTPS trên Render
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/render.yml']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      API: https://zexen.onrender.com/api/v1
+    steps:
+      - name: Kiểm tra tiến trình và chính sách qua proxy
+        run: |
+          for route in health ready; do
+            result=$(curl -sS --max-time 75 -D headers -o body -w '%{http_code} %{time_total}' "$API/$route")
+            echo "$route status time_s = $result"
+            test "${result%% *}" = 200
+            grep -iE '^cache-control:.*no-store' headers
+            if [[ "$route" == health ]]; then
+              jq -e '. == {"status":"ok"}' body
+            else
+              jq -e '. == {"status":"ready","runtime_policy":{"version":"unreviewed","upload_allowed":false,"playback_allowed":false,"lease_ttl_seconds":60}}' body
+            fi
+          done
+      - name: Đối chiếu giới hạn header với parser Go
+        run: |
+          for size in 16385 22000; do
+            status=$(curl -sS --http1.1 --max-time 10 -o body -w '%{http_code}' \
+              -H "X-Test: $(printf '%0*d' "$size" 0)" "$API/health")
+            echo "header_value_bytes=$size status=$status"
+            case "$status" in
+              400|431) ;;
+              *) exit 1 ;;
+            esac
+            if jq -e '.error.code == "VALIDATION_ERROR"' body >/dev/null 2>&1; then
+              echo 'JSON VALIDATION_ERROR'
+            else
+              echo 'Không có envelope VALIDATION_ERROR'
+            fi
+          done

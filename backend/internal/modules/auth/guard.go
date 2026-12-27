@@ -32,7 +32,7 @@ type user struct {
 	AvatarURL   *string `json:"avatar_url"`
 }
 
-func verify(ctx context.Context, cfg config.Config, token string) (Principal, int) {
+func signedPayload(token string, google bool, fetch func(*json.RawMessage) bool) ([]byte, int) {
 	var header struct {
 		Algorithm string `json:"alg"`
 		KeyID     string `json:"kid"`
@@ -41,21 +41,37 @@ func verify(ctx context.Context, cfg config.Config, token string) (Principal, in
 	raw, err := base64.RawURLEncoding.DecodeString(first)
 	if err != nil || strings.Count(token, ".") != 2 || json.Unmarshal(raw, &header) != nil ||
 		header.KeyID == "" || (header.Algorithm != "ES256" && header.Algorithm != "RS256") {
-		return Principal{}, 401
+		return nil, 401
+	}
+	if google && header.Algorithm != "RS256" {
+		return nil, 401
 	}
 	var keys json.RawMessage
-	if supabase.JWKS(ctx, cfg, &keys) != nil {
-		return Principal{}, 503
+	if !fetch(&keys) {
+		return nil, 503
 	}
 	set, err := jwk.Parse(keys)
 	if err != nil || set.Len() == 0 {
-		return Principal{}, 503
+		return nil, 503
 	}
 	key, ok := set.LookupKeyID(header.KeyID)
 	if !ok || key.Algorithm() == nil || key.Algorithm().String() != header.Algorithm {
-		return Principal{}, 401
+		return nil, 401
 	}
 	payload, err := jws.Verify([]byte(token), jws.WithKey(jwa.SignatureAlgorithm(header.Algorithm), key))
+	if err != nil {
+		return nil, 401
+	}
+	return payload, 0
+}
+
+func verify(ctx context.Context, cfg config.Config, token string) (Principal, int) {
+	payload, status := signedPayload(token, false, func(keys *json.RawMessage) bool {
+		return supabase.JWKS(ctx, cfg, keys) == nil
+	})
+	if status != 0 {
+		return Principal{}, status
+	}
 	var claims struct {
 		Principal
 		Issuer    string `json:"iss"`
@@ -65,7 +81,7 @@ func verify(ctx context.Context, cfg config.Config, token string) (Principal, in
 		Role      string `json:"role"`
 	}
 	now := time.Now().Unix()
-	if err != nil || json.Unmarshal(payload, &claims) != nil || claims.Issuer != cfg.URL+"/auth/v1" ||
+	if json.Unmarshal(payload, &claims) != nil || claims.Issuer != cfg.URL+"/auth/v1" ||
 		claims.Audience != "authenticated" || claims.Role != "authenticated" || claims.Expiry <= now ||
 		claims.NotBefore > now || !uuid.MatchString(claims.UserID) || !uuid.MatchString(claims.SessionID) {
 		return Principal{}, 401

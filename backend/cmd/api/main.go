@@ -51,6 +51,8 @@ func server(cfg config.Config) *http.Server {
 	limiter := middleware.NewLimiter()
 	mux.HandleFunc("POST /api/v1/auth/register", auth.Email(cfg, limiter, true))
 	mux.HandleFunc("POST /api/v1/auth/login", auth.Email(cfg, limiter, false))
+	mux.HandleFunc("POST /api/v1/auth/challenge", auth.Challenge(cfg, limiter))
+	mux.HandleFunc("POST /api/v1/auth/google", auth.Google(cfg, limiter))
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"status":"ok"}`)
 	})
@@ -66,7 +68,8 @@ func server(cfg config.Config) *http.Server {
 		}{"ready", policy})
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/auth/register" || r.URL.Path == "/api/v1/auth/login" {
+		switch r.URL.Path {
+		case "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/challenge", "/api/v1/auth/google":
 			w.Header().Set("Allow", "POST")
 			apperror.Write(w, 405)
 			return

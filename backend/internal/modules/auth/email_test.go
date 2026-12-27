@@ -41,6 +41,9 @@ type fixture struct {
 	deleted atomic.Int32
 	opened atomic.Int32
 	reads atomic.Int32
+	challenge atomic.Value
+	consumed atomic.Bool
+	exchanges atomic.Int32
 }
 
 func fake(t *testing.T, mode string) *fixture {
@@ -99,6 +102,10 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" && json.NewDecoder(r.Body).Decode(&args) != nil {
 		t.Error("missing payload")
 	}
+	if strings.HasPrefix(f.mode, "google:") && path != "/auth/v1/.well-known/jwks.json" && path != "/rest/v1/rpc/session_user_info" {
+		f.serveGoogle(t, w, r, args)
+		return
+	}
 	owner := f.owner.Load().(string)
 	write := func(status int, body string) {
 		w.WriteHeader(status)
@@ -142,6 +149,9 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a := account{owner, "test@example.invalid", []identity{{"email", sub, owner}}}
+		if f.mode == "google-only" {
+			a.Identities[0].Provider = "google"
+		}
 		if f.mode == "linked" {
 			a.Identities = append(a.Identities, identity{"google", uid, owner})
 		}
@@ -216,6 +226,7 @@ func TestEmail(t *testing.T) {
 		{"ok", loginBody, 200, `"expires_in":890`, 0},
 		{"bad", loginBody, 401, "INVALID_CREDENTIALS", 0},
 		{"linked", loginBody, 403, "ACCESS_NOT_AVAILABLE", 0},
+		{"google-only", loginBody, 403, "ACCESS_NOT_AVAILABLE", 0},
 		{"direct", loginBody, 403, "ACCESS_NOT_AVAILABLE", 0},
 		{"stale", loginBody, 403, `"current_notice_version":"poc-email-v1"`, 0},
 		{"stale", "{"+credentials+`,"notice_version":"old"}`, 403, "NOTICE_ACCEPTANCE_REQUIRED", 0},

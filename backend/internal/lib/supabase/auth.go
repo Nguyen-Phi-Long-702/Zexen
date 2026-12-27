@@ -24,6 +24,11 @@ func Password(ctx context.Context, cfg config.Config, email, password string, re
 		map[string]string{"email": email, "password": password}, result)
 }
 
+func Google(ctx context.Context, cfg config.Config, token, nonce string, result any) *Failure {
+	return request(ctx, cfg.URL, cfg.Publishable, "POST", "/auth/v1/token?grant_type=id_token",
+		map[string]string{"provider": "google", "id_token": token, "nonce": nonce}, result)
+}
+
 func JWKS(ctx context.Context, cfg config.Config, result *json.RawMessage) *Failure {
 	return request(ctx, cfg.URL, cfg.Publishable, "GET", "/auth/v1/.well-known/jwks.json", nil, result)
 }

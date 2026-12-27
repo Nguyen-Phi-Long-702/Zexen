@@ -1,49 +1,26 @@
-name: Kiểm tra màn chuẩn bị video riêng
+name: Xác nhận video xoay
 on:
   pull_request:
     paths: ['.github/workflows/mau-video.yml']
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  preview:
+  rotation:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: android
+    timeout-minutes: 6
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          ref: 17dd9d86f2e5f7d2e21e6a5c96d926dbb5d24339
-          persist-credentials: false
-      - uses: actions/setup-java@f2beeb24e141e01a676f977032f5a29d81c9e27e
-        with:
-          distribution: temurin
-          java-version: '21.0.10+7.0.LTS'
-      - name: Tách gói thử và ghi thông số tệp tổng hợp
+      - name: Kiểm tra ma trận xoay của video
         run: |
-          git rev-parse HEAD
-          echo 'b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
-          src=app/src/main/java/com/philong/zexen
-          sed -i 's/applicationId = "com.philong.zexen"/applicationId = "com.philong.zexen.preview"/' app/build.gradle.kts
-          sed -i '/android.permission.INTERNET/d' app/src/main/AndroidManifest.xml
-          sed -i 's/ZexenNavigation(email)/androidx.compose.foundation.layout.Box(Modifier.safeDrawingPadding()) { com.philong.zexen.presentation.VideoScreen { finish() } }/; /import androidx.compose.foundation.layout.fillMaxSize/a import androidx.compose.foundation.layout.safeDrawingPadding' "$src/MainActivity.kt"
-          sed -i '/val result = prepareVideo/i\                val start = android.os.SystemClock.elapsedRealtime()
-          /phase = Phase.Ready/i\                android.util.Log.i("VideoCheck", "time=${android.os.SystemClock.elapsedRealtime()-start} ms info=${result.info} moovEnd=${result.moovEnd} fallback=${result.fallback} v=${result.video.bytes} jpg=${result.cover.bytes} image=${result.image.width}x${result.image.height} hash=${result.video.sha256} cover=${result.cover.sha256}")
-          /phase = Phase.Failed(failure.problem)/i\                android.util.Log.i("VideoCheck", "failure=${failure.problem}")' "$src/presentation/VideoScreen.kt"
-          sed -i '/val source = inspect(input)/a\        android.util.Log.i("VideoCheck", "source=$source")
-          /val fallback = transcode/a\        if (File(context.filesDir, "full-export").exists()) throw java.io.IOException("ENOSPC")
-          /val image = thumbnail/i\        if (File(context.filesDir, "full-cover").exists()) throw java.io.IOException("ENOSPC")
-          /} catch (error: Exception) {/a\        android.util.Log.i("VideoCheck", "stage=$stage type=${error.javaClass.simpleName}")' "$src/media/VideoExport.kt"
-          sed -i '/val codec = video.getString/a\        android.util.Log.i("VideoCheck", "codec=$codec transfer=${video.intOrNull(MediaFormat.KEY_COLOR_TRANSFER)} output=$output")' "$src/media/VideoFiles.kt"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
-          ./gradlew --no-daemon assembleDebug
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$apk")" = com.philong.zexen.preview
-          sha256sum "$apk"
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y ffmpeg
+          mkdir samples
+          ffmpeg -v error -f lavfi -i testsrc2=s=640x360:r=24:d=3 -c:v libx264 -color_primaries bt709 -colorspace bt709 -color_trc bt709 -color_range tv base.mp4
+          ffmpeg -v error -display_rotation:v:0 -90 -i base.mp4 -c copy samples/rotate90.mp4
+          ffprobe -v error -show_streams samples/rotate90.mp4 | grep -E '^rotation=-?90$'
+          ffmpeg -v error -f lavfi -i testsrc2=s=640x360:r=24:d=3 -c:v libvpx-vp9 -deadline realtime -color_primaries bt709 -colorspace bt709 -color_trc bt709 -color_range tv samples/vp9.webm
+          sha256sum samples/*
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: preview
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: rotation
+          path: samples/
           retention-days: 1
           if-no-files-found: error

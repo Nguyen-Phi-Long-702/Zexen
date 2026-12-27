@@ -1,49 +1,49 @@
-name: Tạo mẫu video
+name: Kiểm tra màn chuẩn bị video riêng
 on:
   pull_request:
     paths: ['.github/workflows/mau-video.yml']
-permissions: {}
+permissions:
+  contents: read
 jobs:
-  clips:
+  preview:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: android
     steps:
-      - name: Tạo mẫu tổng hợp và đọc metadata
-        shell: bash
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 17dd9d86f2e5f7d2e21e6a5c96d926dbb5d24339
+          persist-credentials: false
+      - uses: actions/setup-java@f2beeb24e141e01a676f977032f5a29d81c9e27e
+        with:
+          distribution: temurin
+          java-version: '21.0.10+7.0.LTS'
+      - name: Tách gói thử và ghi thông số tệp tổng hợp
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends -y ffmpeg
-          mkdir clips
-          cd clips
-          source_video() {
-            local size="$1" duration="$2"
-            shift 2
-            ffmpeg -v error -f lavfi -i "testsrc2=s=$size:r=24:d=$duration" "$@"
-          }
-          sdr=(-color_primaries bt709 -colorspace bt709 -color_trc bt709 -color_range tv)
-          avc=(-c:v libx264 -preset veryfast -crf 30 -movflags +faststart)
-          source_video 810x1440 5 -f lavfi -i anullsrc=r=48000:cl=stereo -t 5 -c:a aac "${avc[@]}" "${sdr[@]}" portrait.mp4
-          source_video 640x360 3 "${avc[@]}" "${sdr[@]}" silent.mp4
-          ffmpeg -v error -i silent.mp4 -c copy -metadata:s:v:0 rotate=90 rotated.mp4
-          source_video 320x240 1 -c:v libvpx-vp9 -deadline realtime "${sdr[@]}" sample.webm
-          source_video 320x240 1 "${avc[@]}" unknown.mp4
-          for transfer in smpte2084 arib-std-b67; do
-            source_video 320x240 1 "${avc[@]}" -color_primaries bt2020 -colorspace bt2020nc -color_trc "$transfer" "$transfer.mp4"
-          done
-          for t in 60 61; do
-            source_video 320x180 "$t" "${avc[@]}" "${sdr[@]}" "limit$t.mp4"
-          done
-          source_video 320x240 1 -c:v ffv1 unsupported.mkv
-          head -c 400 silent.mp4 > truncated.mp4
-          for f in *.mp4 *.webm *.mkv; do
-            sha256sum "$f"
-            if [[ "$f" != truncated.mp4 ]]; then
-              ffprobe -v error -show_entries stream=codec_name,width,height,color_transfer,color_space,color_range:stream_side_data=rotation:format=size,duration -of compact "$f"
-            fi
-          done
+          git rev-parse HEAD
+          echo 'b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          src=app/src/main/java/com/philong/zexen
+          sed -i 's/applicationId = "com.philong.zexen"/applicationId = "com.philong.zexen.preview"/' app/build.gradle.kts
+          sed -i '/android.permission.INTERNET/d' app/src/main/AndroidManifest.xml
+          sed -i 's/ZexenNavigation(email)/androidx.compose.foundation.layout.Box(Modifier.safeDrawingPadding()) { com.philong.zexen.presentation.VideoScreen { finish() } }/; /import androidx.compose.foundation.layout.fillMaxSize/a import androidx.compose.foundation.layout.safeDrawingPadding' "$src/MainActivity.kt"
+          sed -i '/val result = prepareVideo/i\                val start = android.os.SystemClock.elapsedRealtime()
+          /phase = Phase.Ready/i\                android.util.Log.i("VideoCheck", "time=${android.os.SystemClock.elapsedRealtime()-start} ms info=${result.info} moovEnd=${result.moovEnd} fallback=${result.fallback} v=${result.video.bytes} jpg=${result.cover.bytes} image=${result.image.width}x${result.image.height} hash=${result.video.sha256} cover=${result.cover.sha256}")
+          /phase = Phase.Failed(failure.problem)/i\                android.util.Log.i("VideoCheck", "failure=${failure.problem}")' "$src/presentation/VideoScreen.kt"
+          sed -i '/val source = inspect(input)/a\        android.util.Log.i("VideoCheck", "source=$source")
+          /val fallback = transcode/a\        if (File(context.filesDir, "full-export").exists()) throw java.io.IOException("ENOSPC")
+          /val image = thumbnail/i\        if (File(context.filesDir, "full-cover").exists()) throw java.io.IOException("ENOSPC")
+          /} catch (error: Exception) {/a\        android.util.Log.i("VideoCheck", "stage=$stage type=${error.javaClass.simpleName}")' "$src/media/VideoExport.kt"
+          sed -i '/val codec = video.getString/a\        android.util.Log.i("VideoCheck", "codec=$codec transfer=${video.intOrNull(MediaFormat.KEY_COLOR_TRANSFER)} output=$output")' "$src/media/VideoFiles.kt"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          ./gradlew --no-daemon assembleDebug
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$apk")" = com.philong.zexen.preview
+          sha256sum "$apk"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: clips
-          path: clips/
+          name: preview
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 1
           if-no-files-found: error

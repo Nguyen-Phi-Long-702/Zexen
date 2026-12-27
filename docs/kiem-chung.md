@@ -90,7 +90,7 @@ Người phát triển trực hằng ngày qua Zalo cá nhân kể cả khi khô
 
 ## Ngày công 2 · Cloud và khung backend
 
-Ngày 27/12/2026, giờ Việt Nam. Đầu vào là `main` sạch tại `c5e75f3`, khớp GitHub. Đã triển khai backend và kết nối Supabase. G02 còn chờ bằng chứng thanh toán Cloudinary. Không mở API nghiệp vụ hoặc nhận dữ liệu người dùng.
+Ngày 27/12/2026, giờ Việt Nam. Đầu vào là `main` sạch tại `c5e75f3`, khớp GitHub. Đã triển khai backend và kết nối Supabase. Phần hạ tầng của G02 đã có bằng chứng cho phạm vi Ngày 2. Không mở API nghiệp vụ hoặc nhận dữ liệu người dùng.
 
 ### Mã nguồn và kiểm tra trên cloud
 
@@ -113,11 +113,23 @@ Trên runner, từ lệnh chạy binary tới phản hồi health đầu tiên l
 
 ### Triển khai và bàn giao
 
-- Ba lần CI dùng runner Linux tiêu chuẩn trên repo công khai. Không tạo artifact. Thời gian lấy theo log job, chưa phải số phút ghi nhận trên hóa đơn.
-- Bản `16f6df6` chạy trên Render Free Singapore. Từ 17:44:44 tới 17:45:54 mất 70 giây. Lệnh [sh render-build.sh](../backend/render-build.sh) chạy từ 17:44:49, báo build thành công 17:45:30, gồm tải compiler khoảng 11 giây. Host có Go 1.27.5, compiler được chọn, binary và runtime đều là Go 1.24.13. Start `./bin/api` lắng nghe `0.0.0.0:$PORT`. Đây là lần khởi động sau build, chưa đo thức dậy sau sleep.
+- Ba lần CI backend dùng runner Linux tiêu chuẩn trên repo công khai. Không tạo artifact. Thời gian lấy theo log job, chưa phải số phút ghi nhận trên hóa đơn.
+- Bản `16f6df6` chạy trên Render Free Singapore. Từ 17:44:44 tới 17:45:54 mất 70 giây. Lệnh [sh render-build.sh](../backend/render-build.sh) chạy từ 17:44:49, báo build thành công 17:45:30, gồm tải compiler khoảng 11 giây. Host có Go 1.27.5, compiler được chọn, binary và runtime đều là Go 1.24.13. Start `./bin/api` lắng nghe `0.0.0.0:$PORT`. Phép đo này tính từ lúc bắt đầu triển khai.
 - Đã chọn [After CI Checks Pass](https://render.com/docs/deploys) trên `main`, root `backend`. Render tính cả neutral/skipped là đạt. Lần đầu là First Deploy sau khi xác minh CI, chưa chứng minh trigger tự động bằng một thay đổi backend tiếp theo.
 - Render nhóm dịch vụ hiện có trong `zexen-backend / Production`. Base URL cho Ngày 3–6 là `https://zexen.onrender.com/api/v1`. Trước khi cấu hình, Edge đọc [health](https://zexen.onrender.com/api/v1/health) trả `{"status":"ok"}` và [ready](https://zexen.onrender.com/api/v1/ready) trả `SERVICE_UNAVAILABLE` có request ID, không thấy SQL hay khóa. Actions xác nhận mã 503 khi thiếu cấu hình.
 - Đã chạy [migration](../backend/migrations/001_runtime_policy.sql) trên Supabase Free Singapore. SQL Editor trả 12 dòng kiểm chứng. Schema `extensions` có `vector 0.8.2` và `pg_trgm 1.6`. Kiểm tra `l2_normalize(vector)` trong transaction đạt. Phiên SQL dùng `public, extensions`. RPC dùng `search_path=""`, `prosecdef=false`. Kiểm tra ACL của PUBLIC và `has_function_privilege` cho thấy PUBLIC, anon và authenticated không có EXECUTE, service_role có EXECUTE.
 - [Mẫu môi trường](../backend/.env.example) chỉ có PORT và biến mẫu. Render cấp PORT. Đã đặt SUPABASE_URL và SUPABASE_SECRET_KEY riêng cho Web Service. Lần triển khai lại bản `16f6df6` sau cập nhật môi trường chuyển sang Live lúc 18:10:59. Edge đọc health trả `ok`, ready trả `ready` với `version=unreviewed`, `upload_allowed=false`, `playback_allowed=false` và `lease_ttl_seconds=60`, khớp cả bốn trường SQL. Bộ giới hạn dùng địa chỉ kết nối, bỏ qua header IP do client gửi. Nhiều người sau cùng proxy có thể dùng chung bộ đếm.
-- Đã kiểm tra gói và hạn mức trên dashboard trước khi sử dụng. GitHub, Render và [Supabase](https://supabase.com/docs/guides/platform/billing-on-supabase) cho phép chạy trong mức miễn phí, không yêu cầu thêm thẻ. Không bật thanh toán hay dùng thử có phí. Trước Ngày 10 cần đọc lại usage dùng chung và kỳ tính ở từng dashboard.
-- Cloudinary có môi trường Image and Video Free đang hoạt động. Dashboard hiển thị hạn mức 25 credits trong 30 ngày. Theo [tài liệu vùng](https://cloudinary.com/documentation/image_upload_api_reference), mặc định là Mỹ và tùy chọn EU/AP dành cho Enterprise. Đây là suy luận theo gói, giao diện chưa ghi vùng riêng. [Gói Free](https://cloudinary.com/pricing) không yêu cầu thẻ, nhưng trang Billing chưa xác nhận trực tiếp tình trạng thẻ. Chưa gọi API media và chưa cho phép tải lên hoặc phát.
+
+### Kiểm tra HTTPS trên dịch vụ thật
+
+[Workflow](../.github/workflows/render.yml) tại `c64d538` gọi bản Render `16f6df6` từ Ubuntu 24.04, không truyền khóa. [Lần chạy lúc 18:14](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52100091325/job/161098754710) mất khoảng 4 giây. Health trả 200 trong 0,275 giây và ready trả 200 trong 1,372 giây. Cả hai có `Cache-Control: no-store` và JSON khớp toàn bộ giá trị mong đợi. Qua HTTP/1.1 trên TLS với giá trị X-Test dài 16.385 và 22.000 byte, cả hai trả 431 kèm JSON VALIDATION_ERROR. Riêng kết nối trực tiếp đến parser Go trên runner ở 22.000 byte trả 431 dạng text. Chưa thử gửi header dở qua proxy công khai.
+
+[Lần chạy lúc 18:31](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52102050215/job/161105055527) tại `ce42735` mất khoảng 18 giây. Sau hơn 17 phút giữa hai đợt kiểm tra, health mất 13,582 giây và ready tiếp theo mất 1,235 giây, đều trả 200 và no-store. Đây là một mẫu đo từ runner sau thời gian nghỉ, gồm cả mạng. Chưa có log xác nhận thời điểm Render ngủ. Hai cỡ header đều trả 431. Với 16.385 byte, job còn kiểm tra mã lỗi và request ID khác rỗng.
+
+### Hạn mức bàn giao cho Ngày 10
+
+Đã đối chiếu dashboard trước khi dùng. GitHub Actions, Render và Supabase chạy trong gói miễn phí mà không cần thêm thẻ. Không bật thanh toán hay dùng thử trả phí. Các số dưới đây là trần của gói. Cần đọc lại phần còn lại theo kỳ và mức dùng chung trước khi tính ngân sách G05.
+
+- [Render Free](https://render.com/docs/free) trên Hobby có 512 MB RAM, 750 giờ dịch vụ miễn phí mỗi tháng cho workspace, [500 phút pipeline](https://render.com/docs/build-pipeline) và [5 GB outbound](https://render.com/docs/outbound-bandwidth). Nhiều dịch vụ cùng chia sẻ hạn mức.
+- [Supabase Free](https://supabase.com/pricing) có 500 MB DB mỗi dự án, 5 GB egress và 5 GB cached egress. [Số dự án miễn phí](https://supabase.com/docs/guides/platform/billing-on-supabase) tính theo vai trò quản trị.
+- Cloudinary có môi trường Image and Video Free đang hoạt động, hạn mức [25 credits](https://cloudinary.com/documentation/billing_and_plans) dùng chung cho lưu trữ, truyền tải và chuyển đổi trong 30 ngày. Bằng chứng không thẻ và không bật thanh toán do chủ tài khoản xác nhận. Trang Billing không hiển thị trường này. Theo [tài liệu vùng](https://cloudinary.com/documentation/image_upload_api_reference), mặc định là Mỹ và tùy chọn EU/AP dành cho Enterprise. Đây là suy luận theo gói, giao diện chưa ghi vùng riêng. Chưa gọi API media.

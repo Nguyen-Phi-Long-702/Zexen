@@ -12,6 +12,7 @@ type problem struct {
 	Message   string `json:"message"`
 	RequestID string `json:"request_id"`
 	Retryable bool   `json:"retryable"`
+	Details   any    `json:"details,omitempty"`
 }
 
 func Write(w http.ResponseWriter, status int) {
@@ -31,6 +32,10 @@ func Write(w http.ResponseWriter, status int) {
 		code = "SERVICE_UNAVAILABLE"
 	}
 
+	WriteCode(w, status, code, nil)
+}
+
+func WriteCode(w http.ResponseWriter, status int, code string, details any) {
 	var id [16]byte
 	_, _ = rand.Read(id[:])
 	w.Header().Set("Content-Type", "application/json")
@@ -38,5 +43,5 @@ func Write(w http.ResponseWriter, status int) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(struct {
 		Error problem `json:"error"`
-	}{problem{code, http.StatusText(status), hex.EncodeToString(id[:]), status == 429 || status == 503}})
+	}{problem{code, http.StatusText(status), hex.EncodeToString(id[:]), status == 429 || status == 503, details}})
 }

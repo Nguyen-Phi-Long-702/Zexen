@@ -15,6 +15,7 @@ import (
 	"zexen/internal/lib/apperror"
 	"zexen/internal/lib/supabase"
 	"zexen/internal/middleware"
+	"zexen/internal/modules/auth"
 )
 
 func main() {
@@ -47,6 +48,9 @@ func main() {
 
 func server(cfg config.Config) *http.Server {
 	mux := http.NewServeMux()
+	limiter := middleware.NewLimiter()
+	mux.HandleFunc("POST /api/v1/auth/register", auth.Email(cfg, limiter, true))
+	mux.HandleFunc("POST /api/v1/auth/login", auth.Email(cfg, limiter, false))
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"status":"ok"}`)
 	})
@@ -62,6 +66,11 @@ func server(cfg config.Config) *http.Server {
 		}{"ready", policy})
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/register" || r.URL.Path == "/api/v1/auth/login" {
+			w.Header().Set("Allow", "POST")
+			apperror.Write(w, 405)
+			return
+		}
 		if r.URL.Path == "/api/v1/health" || r.URL.Path == "/api/v1/ready" {
 			w.Header().Set("Allow", "GET, HEAD")
 			apperror.Write(w, 405)
@@ -69,7 +78,7 @@ func server(cfg config.Config) *http.Server {
 		}
 		apperror.Write(w, 404)
 	})
-	h := middleware.NewLimiter().Public(mux)
+	h := limiter.Public(mux)
 	return &http.Server{
 		Addr:              cfg.Addr,
 		MaxHeaderBytes:    middleware.MaxHeaderBytes,

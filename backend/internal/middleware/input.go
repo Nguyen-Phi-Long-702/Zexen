@@ -25,6 +25,10 @@ const MaxHeaderBytes = 16384
 
 var validate = validator.New(validator.WithRequiredStructEnabled())
 
+func ValidEmail(email string) bool {
+	return validate.Var(email, "email") == nil
+}
+
 func headerBytes(r *http.Request) int {
 	n := 0
 	if r.Host != "" {

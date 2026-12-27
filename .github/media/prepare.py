@@ -52,6 +52,10 @@ change(export, 'val fallback = transcode(context, input, output,', '''val target
 change(export, 'val info = inspect(output, source)', 'Probe.output(output)\n        val info = inspect(output, source)')
 change(export, 'if (error is MediaFailure)', 'Probe.record("stage=$stage")\n        Probe.trace(error)\n        if (error is MediaFailure)')
 files = src / "media/VideoFiles.kt"
+change(export, '.setMuxerFactory(InAppMp4Muxer.Factory())', '.setMuxerFactory(Probe.muxer(context))')
+change(export, 'val image = thumbnail(output, info, jpeg)', 'val image = thumbnail(output, info, jpeg, context)')
+change(files, 'info: VideoInfo, jpeg: File): Bitmap', 'info: VideoInfo, jpeg: File, context: android.content.Context): Bitmap')
+change(files, 'jpeg.outputStream().use { bytes.writeTo(it) }', '(if (Probe.mode == "proxyJpeg") Probe.limited(context) else jpeg.outputStream()).use { bytes.writeTo(it) }')
 change(files, 'verify(declared <= SOURCE_LIMIT', 'Probe.record("declared=$declared")\n        verify(declared <= SOURCE_LIMIT')
 change(files, 'verify(codecs.findDecoderForFormat(video) != null)', '''val decoder = codecs.findDecoderForFormat(video)
             Probe.record("mime=$codec size=$size transfer=${video.intOrNull(MediaFormat.KEY_COLOR_TRANSFER)} decoder=$decoder")

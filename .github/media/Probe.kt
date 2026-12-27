@@ -64,6 +64,49 @@ internal object Probe {
         }
     }
 
+    fun limited(context: Context): java.io.OutputStream {
+        val thread = android.os.HandlerThread("sample-volume").apply { start() }
+        val callback = object : android.os.ProxyFileDescriptorCallback() {
+            override fun onGetSize() = 0L
+            override fun onWrite(offset: Long, size: Int, data: ByteArray): Int {
+                record("write=$size limit=ENOSPC")
+                throw android.system.ErrnoException("write", android.system.OsConstants.ENOSPC)
+            }
+            override fun onRelease() { thread.quitSafely() }
+        }
+        val fd = context.getSystemService(android.os.storage.StorageManager::class.java)!!
+            .openProxyFileDescriptor(android.os.ParcelFileDescriptor.MODE_WRITE_ONLY, callback,
+                android.os.Handler(thread.looper))
+        return android.os.ParcelFileDescriptor.AutoCloseOutputStream(fd)
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun muxer(context: Context): androidx.media3.muxer.Muxer.Factory {
+        val normal = androidx.media3.transformer.InAppMp4Muxer.Factory()
+        if (mode != "proxyExport") return normal
+        return object : androidx.media3.muxer.Muxer.Factory by normal {
+            override fun create(path: String): androidx.media3.muxer.Muxer {
+                val delegate = normal.create(path)
+                return object : androidx.media3.muxer.Muxer by delegate {
+                    private var samples = 0
+                    override fun writeSampleData(trackId: Int, byteBuffer: java.nio.ByteBuffer,
+                        bufferInfo: androidx.media3.muxer.BufferInfo) {
+                        if (++samples == 4) {
+                            try {
+                                val bytes = ByteArray(byteBuffer.remaining())
+                                byteBuffer.duplicate().get(bytes)
+                                limited(context).use { it.write(bytes) }
+                            } catch (e: java.io.IOException) {
+                                throw androidx.media3.muxer.MuxerException("sample write", e)
+                            }
+                        }
+                        delegate.writeSampleData(trackId, byteBuffer, bufferInfo)
+                    }
+                }
+            }
+        }
+    }
+
     fun trace(error: Exception) {
         val types = generateSequence<Throwable>(error) { it.cause }.take(12).map {
             if (it is android.system.ErrnoException) "errno=${it.errno}" else it.javaClass.simpleName
@@ -74,9 +117,9 @@ internal object Probe {
 
 class SampleProvider : FileProvider() {
     override fun openFile(uri: Uri, mode: String): android.os.ParcelFileDescriptor {
-        if (Probe.mode != "pipe" && Probe.mode != "pipeOver") return super.openFile(uri, mode)
+        if (Probe.mode != "pipe" && Probe.mode != "pipeOver") return requireNotNull(super.openFile(uri, mode))
         val pipe = android.os.ParcelFileDescriptor.createPipe()
-        val original = super.openFile(uri, "r")
+        val original = requireNotNull(super.openFile(uri, "r"))
         kotlin.concurrent.thread {
             try {
                 android.os.ParcelFileDescriptor.AutoCloseInputStream(original).use { input ->

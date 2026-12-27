@@ -48,7 +48,7 @@ func TestReadJSON(t *testing.T) {
 		var dst sample
 		r := httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
 		got := ReadJSON(w, r, &dst)
-		if w.Code != tc.want || got != (tc.want == 200) || !w.deadline.IsZero() {
+		if w.Code != tc.want || got != (tc.want == 200) || (got && !w.deadline.IsZero()) {
 			t.Fatalf("%.60q (%d bytes): got %d, want %d", tc.body, len(tc.body), w.Code, tc.want)
 		}
 		if tc.body == ok && (dst.Value != "á😀b" || dst.Value.Length() != 3) {

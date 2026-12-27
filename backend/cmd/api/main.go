@@ -1,0 +1,88 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"runtime"
+	"time"
+
+	"zexen/internal/config"
+	"zexen/internal/lib/apperror"
+	"zexen/internal/lib/supabase"
+	"zexen/internal/middleware"
+)
+
+func main() {
+	start := time.Now()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	if runtime.Version() != "go1.24.13" {
+		slog.Error("unexpected compiler", "go", runtime.Version())
+		os.Exit(1)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("invalid port")
+		os.Exit(1)
+	}
+	if cfg.Key == "" {
+		slog.Warn("database configuration unavailable")
+	}
+	s := server(cfg)
+	listener, err := net.Listen("tcp", s.Addr)
+	if err != nil {
+		slog.Error("listen failed")
+		os.Exit(1)
+	}
+	slog.Info("listening", "go", runtime.Version(), "startup_us", time.Since(start).Microseconds())
+	if err := s.Serve(listener); err != nil {
+		slog.Error("server stopped")
+		os.Exit(1)
+	}
+}
+
+func server(cfg config.Config) *http.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"status":"ok"}`)
+	})
+	mux.HandleFunc("GET /api/v1/ready", func(w http.ResponseWriter, r *http.Request) {
+		policy, ok := supabase.ReadPolicy(r.Context(), cfg)
+		if !ok {
+			apperror.Write(w, 503)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(struct {
+			Status string          `json:"status"`
+			Policy supabase.Policy `json:"runtime_policy"`
+		}{"ready", policy})
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/health" || r.URL.Path == "/api/v1/ready" {
+			w.Header().Set("Allow", "GET, HEAD")
+			apperror.Write(w, 405)
+			return
+		}
+		apperror.Write(w, 404)
+	})
+	h := middleware.NewLimiter().Public(mux)
+	return &http.Server{
+		Addr:              cfg.Addr,
+		MaxHeaderBytes:    middleware.MaxHeaderBytes,
+		ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog:          log.New(io.Discard, "", 0),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			h.ServeHTTP(w, r)
+			if r.Pattern == "GET /api/v1/ready" || r.Pattern == "GET /api/v1/health" {
+				observe(r.Pattern, time.Since(start))
+			}
+		}),
+	}
+}

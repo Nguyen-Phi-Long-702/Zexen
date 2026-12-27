@@ -80,7 +80,12 @@ func ReadJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 		return false
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 65536))
-	clearErr := controller.SetReadDeadline(time.Time{})
+	var clearErr error
+	if err == nil {
+		clearErr = controller.SetReadDeadline(time.Time{})
+	} else {
+		w.Header().Set("Connection", "close")
+	}
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):

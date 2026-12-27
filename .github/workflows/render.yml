@@ -34,13 +34,12 @@ jobs:
             status=$(curl -sS --http1.1 --max-time 10 -o body -w '%{http_code}' \
               -H "X-Test: $(printf '%0*d' "$size" 0)" "$API/health")
             echo "header_value_bytes=$size status=$status"
-            case "$status" in
-              400|431) ;;
-              *) exit 1 ;;
-            esac
-            if jq -e '.error.code == "VALIDATION_ERROR"' body >/dev/null 2>&1; then
+            test "$status" = 431
+            if [[ "$size" == 16385 ]]; then
+              jq -e '.error.code == "VALIDATION_ERROR" and (.error.request_id | length > 0)' body
+            elif jq -e '.error.code == "VALIDATION_ERROR"' body >/dev/null 2>&1; then
               echo 'JSON VALIDATION_ERROR'
             else
-              echo 'Không có envelope VALIDATION_ERROR'
+              echo 'Parser trả 431 không có envelope VALIDATION_ERROR'
             fi
           done

@@ -52,3 +52,24 @@ jobs:
           time go build -trimpath -ldflags="-s -w" -o bin/api ./cmd/api
           go version bin/api
           git diff --exit-code -- go.mod go.sum
+      - name: Đo tiến trình khi chưa cấu hình DB
+        run: |
+          export PORT=10000
+          unset SUPABASE_URL SUPABASE_SECRET_KEY
+          start=$(date +%s%N)
+          ./bin/api &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          api="http://127.0.0.1:$PORT/api/v1"
+          for attempt in {1..50}; do
+            if curl --silent --fail --max-time 2 "$api/health" -o "$RUNNER_TEMP/health"; then
+              break
+            fi
+            sleep 0.05
+          done
+          echo "first_health_us=$(( ($(date +%s%N) - start) / 1000 ))"
+          jq -e '. == {"status":"ok"}' "$RUNNER_TEMP/health"
+          status=$(curl --silent --show-error --max-time 4 -w '%{http_code}' "$api/ready" -o "$RUNNER_TEMP/ready")
+          test "$status" = 503
+          jq -e '.error.code == "SERVICE_UNAVAILABLE" and (.error.request_id | length > 0)' "$RUNNER_TEMP/ready"
+          curl --fail --silent --show-error --max-time 2 -o /dev/null -w 'health_total_s=%{time_total}\n' "$api/health"

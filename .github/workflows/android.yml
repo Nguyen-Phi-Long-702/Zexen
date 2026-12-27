@@ -7,6 +7,11 @@ on:
   pull_request:
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: SHA đầy đủ của commit đã duyệt để ký APK, bỏ trống nếu chỉ kiểm tra
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -38,9 +43,11 @@ jobs:
           java -XshowSettings:properties -version 2>&1 | grep -F 'java.runtime.version = 21.0.10+7'
           echo 'b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
           sdk_bin="$ANDROID_HOME/cmdline-tools/latest/bin"
+          cat "$sdk_bin/../source.properties"
           echo "$sdk_bin" >> "$GITHUB_PATH"
           "$sdk_bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
-          cat "$ANDROID_HOME/platforms/android-36/source.properties"
+          grep -Fx 'Pkg.Revision=2' "$ANDROID_HOME/platforms/android-36/source.properties"
+          grep -E '^Pkg\.Revision *= *36\.0\.0' "$ANDROID_HOME/build-tools/36.0.0/source.properties"
       - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306
         id: gradle
         with:
@@ -53,8 +60,10 @@ jobs:
           CACHE_HIT: ${{ steps.gradle.outputs.cache-hit }}
         run: |
           echo "cache_hit=${CACHE_HIT:-false}"
-          time ./gradlew --no-daemon --write-locks lint testDebugUnitTest assembleRelease
-          cat app/gradle.lockfile
+          test -s app/gradle.lockfile
+          time ./gradlew --no-daemon lint testDebugUnitTest assembleRelease
+          git diff --exit-code -- app/gradle.lockfile
+          grep -E '^androidx.media3:media3-(exoplayer|transformer|muxer):1\.9\.0=' app/gradle.lockfile
           grep '<testsuite ' app/build/test-results/testDebugUnitTest/TEST-*.xml
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
           test "$(apkanalyzer manifest application-id "$apk")" = com.philong.zexen
@@ -63,19 +72,54 @@ jobs:
           test "$(apkanalyzer manifest debuggable "$apk")" = false
           apkanalyzer apk summary "$apk"
           sha256sum "$apk"
-      - name: Tạo bản kiểm tra giao diện
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          ./gradlew --no-daemon assembleDebug
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
-          apkanalyzer apk summary "$apk"
-          sha256sum "$apk"
-          stat -c '%s bytes' "$apk"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Chuẩn bị bản ký từ commit đã duyệt
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: Zexen-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 1
+
+  sign:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha
+    needs: verify
+    permissions:
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: android-signing
+    steps:
+      - name: Kiểm tra số APK còn hạn
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false and (.name | startswith("Zexen-"))) | .id' > active.txt
+          test "$(wc -l < active.txt)" -lt 3
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: unsigned
+      - name: Ký và đối chiếu chứng thư
+        shell: bash
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CERT_SHA1: ${{ vars.ANDROID_CERT_SHA1 }}
+        run: |
+          umask 077
+          store="$RUNNER_TEMP/zexen.p12"
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$store"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" sign --ks "$store" --ks-key-alias zexen --ks-pass env:PASSWORD --out Zexen.apk app-release-unsigned.apk
+          "$signer" verify --verbose --print-certs Zexen.apk | tee cert.txt
+          grep -Fxi "Signer #1 certificate SHA-1 digest: ${CERT_SHA1//:/}" cert.txt
+          sha256sum Zexen.apk
+          stat -c '%s bytes' Zexen.apk
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: Zexen-${{ github.sha }}
+          path: Zexen.apk
+          if-no-files-found: error
+          retention-days: 7

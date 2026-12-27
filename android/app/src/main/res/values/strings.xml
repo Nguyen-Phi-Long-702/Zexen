@@ -1,3 +1,5 @@
 <resources>
-    <string name="app_name">zexen</string>
+    <string name="app_name">Zexen</string>
+    <string name="start">Bắt đầu</string>
+    <string name="login">Đăng nhập</string>
 </resources>

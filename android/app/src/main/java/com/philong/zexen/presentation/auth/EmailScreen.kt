@@ -1,6 +1,7 @@
 package com.philong.zexen.presentation.auth
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.philong.zexen.R
+import kotlinx.coroutines.launch
 
 private val action = Color(0xFF0071E3)
 private val muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
@@ -41,7 +43,11 @@ private val muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 @Composable
 fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
     val state by model.state.collectAsState()
-    var register by remember { mutableStateOf(false) }
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+    var emailRegistration by remember { mutableStateOf(false) }
+    val google = state.googleName != null
+    val register = emailRegistration || (google && !state.needsNotice)
     var notice by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
     var read by remember(register, state.needsNotice) { mutableStateOf(false) }
@@ -59,9 +65,21 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
         notice -> "Thông báo xử lý dữ liệu"
         help -> "Hỗ trợ đăng nhập"
         state.signedIn != null -> "Tài khoản"
+        register && google -> "Hoàn tất hồ sơ"
         register -> "Tạo tài khoản"
         state.needsNotice -> "Dữ liệu và quyền riêng tư"
         else -> ""
+    }
+
+    fun signInWithGoogle() {
+        if (activity == null) return
+        focus.clearFocus()
+        password = ""
+        scope.launch {
+            model.google(invitation.takeIf { register }, username.takeIf { register }, read && accepted) {
+                selectGoogleAccount(activity, it)
+            }
+        }
     }
 
     fun switchForm(toRegister: Boolean) {
@@ -73,7 +91,7 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
         name = ""
         read = false
         accepted = false
-        register = toRegister
+        emailRegistration = toRegister
     }
 
     fun back() {
@@ -94,7 +112,7 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
             password = ""
             invitation = ""
             email = ""
-            register = false
+            emailRegistration = false
         }
     }
 
@@ -121,8 +139,12 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
             ) {
                 when {
                     notice -> {
-                        Text("Bản thử nội bộ · $NOTICE", fontWeight = FontWeight.SemiBold)
-                        Text("Zexen dành cho người từ 18 tuổi được mời tại Việt Nam. Chỉ dùng dữ liệu thử. Email và mật khẩu dùng để đăng nhập. Email chưa được xác minh quyền sở hữu.")
+                        Text("Bản thử nội bộ · ${if (google) GOOGLE_NOTICE else NOTICE}", fontWeight = FontWeight.SemiBold)
+                        if (google) {
+                            Text("Zexen dành cho người từ 18 tuổi được mời tại Việt Nam. Chỉ dùng tài khoản thử. Google cung cấp mã định danh và email để xác thực. Tên người dùng là tên hiển thị ban đầu.")
+                        } else {
+                            Text("Zexen dành cho người từ 18 tuổi được mời tại Việt Nam. Chỉ dùng dữ liệu thử. Email và mật khẩu dùng để đăng nhập. Email chưa được xác minh quyền sở hữu.")
+                        }
                         Text("Render và Supabase tại Singapore xử lý thông tin đăng nhập, hồ sơ và phiên. Phiên ứng dụng tối đa 7 ngày. Zexen ghi phiên bản và thời điểm bạn đồng ý.")
                         Text("Khi mở tính năng đăng bài, video, ảnh và tương tác sẽ dùng để hiển thị, gợi ý nội dung và xử lý vi phạm. Tệp trên CDN công khai của Cloudinary có thể bị tải và chia sẻ. Xóa bài không thu hồi bản sao đã tải.")
                         Text("Dự kiến giữ sự kiện xem và nhật ký quản trị 90 ngày, bản sao lưu tối đa 7 ngày. Việc xóa tại nhà cung cấp có thể mất thêm thời gian.")
@@ -133,11 +155,19 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
                     state.signedIn != null -> {
                         Text("Đã đăng nhập", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                         Text(state.signedIn.orEmpty())
-                        Text("Email chưa được xác minh quyền sở hữu.", color = muted)
+                        if (!state.googleSignedIn) Text("Email chưa được xác minh quyền sở hữu.", color = muted)
                     }
                     else -> {
                         if (register) {
-                            Text("Dành cho người từ 18 tuổi đã nhận được lời mời.", color = muted)
+                            if (google) {
+                                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant,
+                                    RoundedCornerShape(20.dp)).padding(18.dp, 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Image(painterResource(R.drawable.google), null, Modifier.size(21.dp))
+                                    Text(state.googleName.orEmpty(), fontSize = 14.sp)
+                                }
+                            } else Text("Dành cho người từ 18 tuổi đã nhận được lời mời.", color = muted)
                             Field("Mã mời", "Nhập mã từ người mời", invitation, !state.busy,
                                 type = KeyboardType.Password) { invitation = it }
                         } else if (state.needsNotice) {
@@ -148,7 +178,7 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
                             Text("Đăng nhập", fontSize = 34.sp, lineHeight = 41.sp,
                                 fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
                         }
-                        if (!state.needsNotice || reenter) {
+                        if (!google && (!state.needsNotice || reenter)) {
                             Field("Email", "ban@example.com", email, !state.busy,
                                 type = KeyboardType.Email) { email = it }
                             Field("Mật khẩu", "Ít nhất 8 ký tự", password, !state.busy,
@@ -158,7 +188,7 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
                             Field("Tên người dùng", "3–20 chữ cái không dấu, số hoặc _", username,
                                 !state.busy, counter = "${username.points()}/20",
                                 error = state.error?.takeIf { it.startsWith("Tên này") }) { username = it }
-                            Field("Tên hiển thị", "Bạn muốn được gọi là gì?", name, !state.busy,
+                            if (!google) Field("Tên hiển thị", "Bạn muốn được gọi là gì?", name, !state.busy,
                                 counter = "${displayName(name).points()}/50") { name = it }
                         }
                         if (!login) {
@@ -187,20 +217,38 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
                                 .padding(16.dp, 12.dp), fontSize = 14.sp)
                         }
                         val validRegistration = invitation.isNotBlank() &&
-                            username.matches(Regex("[A-Za-z0-9_]{3,20}")) && displayName(name).points() in 1..50
-                        val enabled = !state.busy && email.trim().contains('@') && password.points() >= 8 &&
+                            username.matches(Regex("[A-Za-z0-9_]{3,20}")) && (google || displayName(name).points() in 1..50)
+                        val enabled = !state.busy && (google || (email.trim().contains('@') && password.points() >= 8)) &&
                             (!register || validRegistration) && (login || (read && accepted))
                         val label = when {
                             state.busy -> if (register) "Đang đăng ký…" else "Đang đăng nhập…"
+                            google && register -> "Tiếp tục"
                             register -> "Đăng ký"
                             state.needsNotice -> "Đăng nhập lại"
                             else -> "Đăng nhập"
                         }
                         Primary(label, enabled) {
                             focus.clearFocus()
-                            model.submit(email, password, invitation.takeIf { register }, username, name, read && accepted)
+                            if (google) signInWithGoogle()
+                            else model.submit(email, password, invitation.takeIf { register }, username, name, read && accepted)
                         }
                         if (!state.needsNotice) {
+                            if (login) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    HorizontalDivider(Modifier.weight(1f))
+                                    Text("hoặc", color = muted, fontSize = 14.sp)
+                                    HorizontalDivider(Modifier.weight(1f))
+                                }
+                                OutlinedButton({ signInWithGoogle() }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    enabled = !state.busy && activity != null,
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
+                                    Image(painterResource(R.drawable.google), null, Modifier.size(21.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Tiếp tục với Google", fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = (-0.26).sp)
+                                }
+                            }
                             TextButton({ switchForm(!register) }, Modifier.fillMaxWidth(), enabled = !state.busy) {
                                 Text(if (register) "Đã có tài khoản? Đăng nhập" else "Đăng ký bằng mã mời", fontSize = 15.sp)
                             }

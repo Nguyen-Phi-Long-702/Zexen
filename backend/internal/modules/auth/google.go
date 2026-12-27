@@ -19,6 +19,7 @@ import (
 	"zexen/internal/middleware"
 )
 
+const googleNotice = "poc-google-v1"
 const googleAudience = "489625304987-72fptdr17lvbsq8mqa2jl4m2m0e6n35h.apps.googleusercontent.com"
 
 type googleRequest struct {
@@ -166,15 +167,15 @@ func exchangeGoogle(ctx context.Context, w http.ResponseWriter, cfg config.Confi
 			unavailable(w)
 			return
 		}
-		if in.Notice == nil || *in.Notice != notice {
-			requireNotice(w)
+		if in.Notice == nil || *in.Notice != googleNotice {
+			requireNotice(w, googleNotice)
 			return
 		}
 		args["p_code_hash"], args["p_username"] = hash(*in.Invitation), strings.ToLower(*in.Username)
 	}
 	var lease string
 	if f := supabase.Admin(ctx, cfg, "POST", "/rest/v1/rpc/prepare_google", args, &lease); f != nil {
-		writeFailure(w, f)
+		writeFailure(w, f, googleNotice)
 		return
 	}
 	if lease == "" || (register && lease == "LOGIN") || (!register && lease != "LOGIN") {
@@ -219,13 +220,13 @@ func exchangeGoogle(ctx context.Context, w http.ResponseWriter, cfg config.Confi
 	}
 	s.ID = p.SessionID
 	args["p_user_id"], args["p_session_id"] = p.UserID, p.SessionID
-	args["p_current_notice"], args["p_accepted_notice"] = notice, in.Notice
+	args["p_current_notice"], args["p_accepted_notice"] = googleNotice, in.Notice
 	args["p_claim_until"] = nil
 	if register {
 		args["p_claim_until"] = lease
 	}
 	if f := supabase.Admin(ctx, cfg, "POST", "/rest/v1/rpc/finish_google", args, &s.Expires); f != nil {
-		writeFailure(w, f)
+		writeFailure(w, f, googleNotice)
 		return
 	}
 	u, status := sessionUser(ctx, cfg, p)

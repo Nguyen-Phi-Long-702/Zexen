@@ -65,8 +65,8 @@ func hash(value string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(value)))
 }
 
-func requireNotice(w http.ResponseWriter) {
-	apperror.WriteCode(w, 403, "NOTICE_ACCEPTANCE_REQUIRED", map[string]string{"current_notice_version": notice})
+func requireNotice(w http.ResponseWriter, version string) {
+	apperror.WriteCode(w, 403, "NOTICE_ACCEPTANCE_REQUIRED", map[string]string{"current_notice_version": version})
 }
 
 func unavailable(w http.ResponseWriter) {
@@ -121,7 +121,7 @@ func Email(cfg config.Config, limiter *middleware.Limiter, register bool) http.H
 		}
 		if register {
 			if reg.Notice != notice {
-				requireNotice(w)
+				requireNotice(w, notice)
 				return
 			}
 			args := map[string]string{"p_code_hash": key, "p_email_normalized": email}
@@ -193,7 +193,7 @@ func Email(cfg config.Config, limiter *middleware.Limiter, register bool) http.H
 			if register && created == "" {
 				slog.Warn("email admission requires reconciliation")
 			}
-			writeFailure(w, failure)
+			writeFailure(w, failure, notice)
 			return
 		}
 		if s.Expires.IsZero() {
@@ -221,12 +221,12 @@ func sqlRejected(f *supabase.Failure) bool {
 		strings.HasPrefix(f.Code, "22") || strings.HasPrefix(f.Code, "42") || f.Code == "40P01")
 }
 
-func writeFailure(w http.ResponseWriter, f *supabase.Failure) {
+func writeFailure(w http.ResponseWriter, f *supabase.Failure, version string) {
 	switch {
 	case f.Code == "23505" && strings.Contains(f.Message, "idx_users_username_ci"):
 		apperror.WriteCode(w, 409, "USERNAME_UNAVAILABLE", nil)
 	case f.Message == "NOTICE_ACCEPTANCE_REQUIRED":
-		requireNotice(w)
+		requireNotice(w, version)
 	case f.Message == "ACCESS_NOT_AVAILABLE":
 		apperror.WriteCode(w, 403, "ACCESS_NOT_AVAILABLE", nil)
 	case f.Message == "REGISTRATION_NOT_AVAILABLE":

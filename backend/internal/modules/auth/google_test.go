@@ -87,18 +87,18 @@ func (f *fixture) serveGoogle(t *testing.T, w http.ResponseWriter, r *http.Reque
 			"user_metadata": map[string]string{"sub": googleSub, "provider": "google"}})
 	case "/rest/v1/rpc/finish_google":
 		if args["p_user_id"] != uid || args["p_session_id"] != sid || args["p_subject"] != googleSub ||
-			args["p_current_notice"] != notice || args["p_id"] != sub {
+			args["p_current_notice"] != googleNotice || args["p_id"] != sub {
 			t.Error("session binding")
 		}
 		if mode == "unknown" {
 			reject("ACCESS_NOT_AVAILABLE")
 			return
 		}
-		if mode == "stale" && args["p_accepted_notice"] != notice {
+		if mode == "stale" && args["p_accepted_notice"] != googleNotice {
 			reject("NOTICE_ACCEPTANCE_REQUIRED")
 			return
 		}
-		if mode == "new" && (args["p_claim_until"] != leaseTime || args["p_accepted_notice"] != notice) {
+		if mode == "new" && (args["p_claim_until"] != leaseTime || args["p_accepted_notice"] != googleNotice) {
 			t.Error("unproven admission")
 		}
 		f.opened.Add(1)
@@ -133,17 +133,17 @@ func TestGoogle(t *testing.T) {
 		status        int
 		exchange      int32
 	}{
-		{"new", notice, true, 201, 1},
+		{"new", googleNotice, true, 201, 1},
 		{"login", "", false, 200, 1},
 		{"stale", "", false, 403, 1},
 		{"stale", "old", false, 403, 1},
-		{"stale", notice, false, 200, 1},
+		{"stale", googleNotice, false, 200, 1},
 		{"new", "", true, 403, 0},
 		{"new", "old", true, 403, 0},
 		{"missing", "", false, 403, 0},
-		{"extra", notice, true, 403, 0},
-		{"email", notice, true, 403, 0},
-		{"unknown", notice, true, 403, 1},
+		{"extra", googleNotice, true, 403, 0},
+		{"email", googleNotice, true, 403, 0},
+		{"unknown", googleNotice, true, 403, 1},
 		{"linked", "", false, 403, 1},
 		{"wrong-provider", "", false, 403, 1},
 		{"forged", "", false, 403, 1},

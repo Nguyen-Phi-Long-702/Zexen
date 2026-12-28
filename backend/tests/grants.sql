@@ -3,6 +3,18 @@ declare
     t record;
     f record;
     client text;
+    col record;
+    permit_insert text[] := array[
+        'users.id','users.username','users.display_name','users.admitted_at','users.notice_version',
+        'users.notice_accepted_at','user_profiles.user_id','app_auth_challenges.nonce_hash',
+        'app_auth_bindings.user_id','app_auth_bindings.provider','app_auth_bindings.provider_subject',
+        'app_auth_bindings.provenance','app_auth_bindings.invitation_id','app_sessions.session_id',
+        'app_sessions.user_id','app_sessions.provider','app_sessions.provider_subject',
+        'app_sessions.created_at','app_sessions.expires_at'];
+    permit_update text[] := array[
+        'users.notice_version','users.notice_accepted_at','users.updated_at','auth_invitations.claim_until',
+        'auth_invitations.consumed_at','auth_invitations.consumed_by','app_sessions.revoked_at',
+        'app_auth_challenges.consumed_at'];
 begin
     for t in select oid,relkind,relrowsecurity,relowner from pg_class
         where relnamespace='public'::regnamespace and relkind in ('r','p','S','v','m') loop
@@ -21,14 +33,35 @@ begin
             end if;
         end loop;
     end loop;
-    for f in select oid,proname,prosecdef,proowner,proconfig from pg_proc where pronamespace='public'::regnamespace loop
+    for col in select table_name::text as tbl,column_name::text as field,table_name||'.'||column_name as name
+        from information_schema.columns where table_schema='public' loop
+        if has_column_privilege('service_role',col.tbl,col.field,'insert') <> (col.name=any(permit_insert))
+            or has_column_privilege('service_role',col.tbl,col.field,'update') <> (col.name=any(permit_update))
+            or has_column_privilege('service_role',col.tbl,col.field,'references')
+            or has_column_privilege('service_role',col.tbl,col.field,'select') <> (col.tbl in
+                ('users','user_profiles','app_sessions','app_auth_bindings','auth_invitations','app_auth_challenges'))
+            then raise exception 'service role column %',col.name; end if;
+    end loop;
+    for f in select oid,prosecdef,proowner,proconfig from pg_proc where pronamespace='public'::regnamespace loop
         if has_function_privilege('anon',f.oid,'execute') or has_function_privilege('authenticated',f.oid,'execute')
             or f.proowner<>current_user::regrole
             or (f.prosecdef and not coalesce(f.proconfig @> array['search_path=""'],false))
-            or has_function_privilege('service_role',f.oid,'execute') <> (f.proname in (
-                'claim_invitation','create_auth_challenge','consume_auth_challenge','open_app_session','admit_user',
-                'session_user_info','prepare_google','finish_google','get_runtime_policy','record_usage_review',
-                'upload_access','reserve_upload','complete_upload','fail_upload','get_upload_status')) then
+            or has_function_privilege('service_role',f.oid,'execute') <> coalesce(f.oid in (
+                to_regprocedure('public.claim_invitation(text,text)'),
+                to_regprocedure('public.create_auth_challenge(text)'),
+                to_regprocedure('public.consume_auth_challenge(uuid,text)'),
+                to_regprocedure('public.open_app_session(uuid,uuid,text,text,text,text)'),
+                to_regprocedure('public.admit_user(uuid,uuid,text,text,text,text,text,text,timestamptz,text,text)'),
+                to_regprocedure('public.session_user_info(uuid,uuid)'),
+                to_regprocedure('public.prepare_google(uuid,text,text,text,text)'),
+                to_regprocedure('public.finish_google(uuid,text,text,uuid,uuid,text,text,timestamptz,text,text)'),
+                to_regprocedure('public.get_runtime_policy()'),
+                to_regprocedure('public.record_usage_review(jsonb,boolean,boolean)'),
+                to_regprocedure('public.upload_access(uuid,uuid,uuid,uuid)'),
+                to_regprocedure('public.reserve_upload(uuid,uuid,uuid,jsonb)'),
+                to_regprocedure('public.complete_upload(uuid,uuid,uuid,uuid,jsonb)'),
+                to_regprocedure('public.fail_upload(uuid,uuid,uuid,jsonb,text)'),
+                to_regprocedure('public.get_upload_status(uuid,uuid,uuid)')),false) then
             raise exception 'function %',f.oid::regprocedure;
         end if;
     end loop;

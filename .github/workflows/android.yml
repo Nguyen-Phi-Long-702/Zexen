@@ -2,7 +2,7 @@ name: Android
 
 on:
   push:
-    branches: [main, feat/android-session, feat/android-notice]
+    branches: [main, feat/android-session, feat/android-notice, feat/upload-budget-recovery]
     paths: ['android/**', '.github/workflows/android.yml']
   pull_request:
     paths: ['android/**', '.github/workflows/android.yml']
@@ -73,7 +73,7 @@ jobs:
           apkanalyzer apk summary "$apk"
           sha256sum "$apk"
       - name: Tạo APK kiểm thử biệt lập
-        if: github.ref == 'refs/heads/feat/android-session' || github.ref == 'refs/heads/feat/android-notice'
+        if: github.ref == 'refs/heads/feat/android-session' || github.ref == 'refs/heads/feat/android-notice' || github.ref == 'refs/heads/feat/upload-budget-recovery'
         run: |
           ./gradlew --no-daemon -PisolatedHttp assembleDebug assembleDebugAndroidTest
           git diff --exit-code -- app/gradle.lockfile
@@ -81,7 +81,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
           sha256sum app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: github.ref == 'refs/heads/feat/android-session' || github.ref == 'refs/heads/feat/android-notice'
+        if: github.ref == 'refs/heads/feat/android-session' || github.ref == 'refs/heads/feat/android-notice' || github.ref == 'refs/heads/feat/upload-budget-recovery'
         with:
           name: sandbox
           path: android/app/build/outputs/apk/debug/app-debug.apk

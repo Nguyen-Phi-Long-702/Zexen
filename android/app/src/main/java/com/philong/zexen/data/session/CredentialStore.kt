@@ -32,9 +32,22 @@ interface CredentialStore {
     fun clear()
 }
 
-class KeystoreStore @Inject constructor(@ApplicationContext context: Context) : CredentialStore {
-    private val file = AtomicFile(File(context.noBackupFilesDir, "session"))
-    private val alias = "zexen.session.v1"
+class KeystoreStore @Inject constructor(@ApplicationContext private val context: Context) : CredentialStore {
+    private val file = EncryptedFile(context, "session")
+    override fun load() = file.read()?.let { Json.decodeFromString<Binding>(it) }
+    override fun save(value: Binding) = file.write(Json.encodeToString(value))
+    override fun clear() {
+        try {
+            file.clear()
+        } finally {
+            com.philong.zexen.media.DraftStore(context).clear()
+        }
+    }
+}
+
+internal class EncryptedFile(context: Context, name: String) {
+    private val file = AtomicFile(File(context.noBackupFilesDir, name))
+    private val alias = "zexen.$name.v1"
     private fun keys() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     private fun key() = keys().getKey(alias, null) as SecretKey?
     private fun create(): SecretKey {
@@ -45,7 +58,7 @@ class KeystoreStore @Inject constructor(@ApplicationContext context: Context) : 
         return generator.generateKey()
     }
 
-    override fun load(): Binding? {
+    fun read(): String? {
         val bytes = try {
             file.openRead().use {
                 require(it.channel.size() in 29L..65536L)
@@ -56,14 +69,14 @@ class KeystoreStore @Inject constructor(@ApplicationContext context: Context) : 
         }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, requireNotNull(key()), GCMParameterSpec(128, bytes, 0, 12))
-        return Json.decodeFromString<Binding>(cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString())
+        return cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
     }
 
-    override fun save(value: Binding) {
+    fun write(value: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key() ?: create())
         check(cipher.iv.size == 12)
-        val bytes = cipher.iv + cipher.doFinal(Json.encodeToString(value).encodeToByteArray())
+        val bytes = cipher.iv + cipher.doFinal(value.encodeToByteArray())
         require(bytes.size <= 65536)
         val stream = file.startWrite()
         try {
@@ -77,7 +90,7 @@ class KeystoreStore @Inject constructor(@ApplicationContext context: Context) : 
         check(file.readFully().contentEquals(bytes))
     }
 
-    override fun clear() {
+    fun clear() {
         try {
             file.delete()
             check(!file.baseFile.exists())

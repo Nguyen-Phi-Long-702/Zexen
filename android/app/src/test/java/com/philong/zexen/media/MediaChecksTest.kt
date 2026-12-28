@@ -7,6 +7,20 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class MediaChecksTest {
+    @Test fun orderedTagsAndFingerprint() {
+        val tags = requireNotNull(parseTags("#A #e\u0301 #A"))
+        assertEquals(listOf("A","é","A"), tags)
+        assertNull(parseTags("#a-b"))
+        assertNull(parseTags("a ".repeat(11)))
+        assertNull(parseTags("#" + "x".repeat(31)))
+        val d = Draft("owner", 1, "session", "id", "uri", true, "é", tags,
+            100, "a".repeat(64), 42, "b".repeat(64))
+        assertEquals(64, d.hash().length)
+        assertNotEquals(d.hash(), d.copy(tags = tags.sorted()).hash())
+        assertNotEquals(d.hash(), d.copy(coverBytes = 41).hash())
+        assertEquals(d.hash(), d.copy(submitted = true, cancel = true).hash())
+    }
+
     @get:Rule val folder = TemporaryFolder()
 
     @Test fun limitsAreInclusive() {

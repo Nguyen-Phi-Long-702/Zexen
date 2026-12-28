@@ -45,6 +45,8 @@ import kotlinx.coroutines.withContext
 
 private sealed interface Phase {
     data object Pick : Phase
+    data class Stored(val draft: Draft) : Phase
+    data object Restoring : Phase
     data object Reading : Phase
     data class Exporting(val percent: Int?, val preview: Bitmap?) : Phase
     data class Ready(val result: PreparedVideo) : Phase
@@ -55,11 +57,31 @@ private sealed interface Phase {
 internal fun VideoScreen(
     sessions: com.philong.zexen.data.session.SessionManager,
     owner: com.philong.zexen.data.session.Owner,
+    client: okhttp3.OkHttpClient,
     exit: () -> Unit
 ) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var phase by remember { mutableStateOf<Phase>(Phase.Pick) }
+    var phase by remember { mutableStateOf<Phase>(Phase.Restoring) }
+    val store = remember(owner) { DraftStore(context) }
+    val posting = remember(owner) { Posting(sessions, owner, store, client) }
+    LaunchedEffect(owner) {
+        sessions.track(owner, requireNotNull(coroutineContext[Job]))
+        val draft = withContext(Dispatchers.IO) {
+            try {
+                store.read()?.also {
+                    require(it.owner == owner.userId && it.session == sessions.sessionFor(owner))
+                    require(it.hash() == it.fingerprint)
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                runCatching { store.clear() }
+                null
+            }
+        }
+        if (sessions.active(owner)) phase = if (draft == null) Phase.Pick else Phase.Stored(draft)
+    }
     var work by remember { mutableStateOf<Job?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var last by remember { mutableStateOf<Uri?>(null) }
@@ -75,8 +97,9 @@ internal fun VideoScreen(
 
     fun back() {
         when (phase) {
-            Phase.Pick -> exit()
-            is Phase.Exporting, is Phase.Ready -> confirm = true
+            Phase.Pick, Phase.Restoring, is Phase.Stored -> exit()
+            is Phase.Ready -> if (File(context.noBackupFilesDir, "draft").exists()) exit() else confirm = true
+            is Phase.Exporting -> confirm = true
             else -> discard()
         }
     }
@@ -151,20 +174,23 @@ internal fun VideoScreen(
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ back() }) { Icon(painterResource(R.drawable.arrow_back), "Quay lại") }
-                Text(if (phase is Phase.Ready) "Chi tiết video" else "Đăng video", Modifier.weight(1f),
+                Text(if (phase is Phase.Ready || phase is Phase.Stored) "Chi tiết video" else "Đăng video", Modifier.weight(1f),
                     textAlign = TextAlign.Center, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
                     letterSpacing = (-0.42).sp)
                 Spacer(Modifier.width(48.dp))
             }
         }
         val failed = phase is Phase.Failed
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
             .padding(horizontal = if (failed) 24.dp else pad, vertical = 16.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
             horizontalAlignment = if (phase == Phase.Pick) Alignment.Start else Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp,
                 if (failed) Alignment.CenterVertically else Alignment.Top)) {
             when (val current = phase) {
+                Phase.Restoring -> CircularProgressIndicator()
+                is Phase.Stored -> PostForm(sessions, owner, store, posting, current.draft,
+                    { _, _ -> error("missing draft") }, exit)
                 Phase.Pick -> {
                     LoginArt()
                     Spacer(Modifier.height(0.dp))
@@ -193,9 +219,10 @@ internal fun VideoScreen(
                     Heading("Video đã sẵn sàng")
                     Text("${info.durationUs / 1000} ms · ${info.size.width} × ${info.size.height} · " +
                         "${result.video.bytes} byte", color = muted, textAlign = TextAlign.Center)
-                    Text("Video chỉ có trên máy, chưa được đăng.", color = muted, fontSize = 14.sp)
-                    VideoButton("Chọn video khác") { pick() }
-                    TextButton({ back() }) { Text("Bỏ bản nháp") }
+                    val source = requireNotNull(last)
+                    PostForm(sessions, owner, store, posting, null, { caption, tags ->
+                        store.prepare(owner, sessions.sessionFor(owner), result, source, caption, tags)
+                    }, exit)
                 }
                 else -> {
                     val reading = current == Phase.Reading

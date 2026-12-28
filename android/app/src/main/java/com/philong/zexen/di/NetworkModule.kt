@@ -18,7 +18,7 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
-private val origin = "https://zexen.onrender.com/api/v1/".toHttpUrl()
+internal val origin = "https://zexen.onrender.com/api/v1/".toHttpUrl()
 private class Attempt(val sent: AtomicBoolean = AtomicBoolean())
 
 @Module

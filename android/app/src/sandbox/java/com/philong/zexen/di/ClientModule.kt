@@ -8,6 +8,7 @@ import javax.inject.Singleton
 import okhttp3.OkHttpClient
 import kotlinx.serialization.json.*
 import okio.Buffer
+import okio.buffer
 import com.philong.zexen.presentation.auth.*
 import java.time.Instant
 import java.util.UUID
@@ -30,8 +31,17 @@ object ClientModule {
                     if (attempt.incrementAndGet() <= 4) throw java.net.UnknownHostException()
                     200 to """{"status":"ok"}"""
                 }
-                "ready" -> 200 to """{"status":"ready","runtime_policy":{"version":"unreviewed",
-                    "upload_allowed":false,"playback_allowed":false,"lease_ttl_seconds":60}}"""
+                "ready" -> 200 to """{"status":"ready","runtime_policy":{"version":"$review",
+                    "upload_allowed":true,"playback_allowed":false,"lease_ttl_seconds":60}}"""
+                "upload" -> {
+                    val id = requireNotNull(request.header("Idempotency-Key"))
+                    val body = requireNotNull(request.body) as okhttp3.MultipartBody
+                    require(body.parts.size == 4)
+                    val sink = okio.blackholeSink().buffer()
+                    sink.use { body.writeTo(it) }
+                    val video = uploads.getOrPut(user to id) { UUID.randomUUID().toString() }
+                    202 to """{"video":{"id":"$video","upload_request_id":"$id","status":"PROCESSING","embedding_status":"PENDING"}}"""
+                }
                 "challenge" -> {
                     val id = UUID.randomUUID().toString()
                     val nonce = UUID.randomUUID().toString()
@@ -75,7 +85,18 @@ object ClientModule {
                 }
                 "logout" -> 503 to """{"error":{"code":"AUTH_REVOCATION_PENDING","message":"pending",
                     "request_id":"fixture","retryable":false,"details":{"app_session_revoked":true}}}"""
-                else -> 503 to "{}"
+                else -> {
+                    val id = request.url.pathSegments.last()
+                    val video = uploads[user to id]
+                    when {
+                        request.method == "GET" && request.url.pathSegments.dropLast(1).last() == "uploads" && video != null ->
+                            200 to """{"video_id":"$video","upload_request_id":"$id","resource":{"kind":"VIDEO","id":"$video"},
+                                "state":"SUCCEEDED","status":"PUBLISHED","cleanup_pending":false}"""
+                        request.method == "DELETE" && uploads.entries.removeIf { it.key.first == user && it.value == id } ->
+                            202 to """{"video_id":"$id","status":"DELETED","cleanup_pending":true}"""
+                        else -> error(404, "NOT_FOUND")
+                    }
+                }
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status)
                 .apply { if (status == 429) header("Retry-After", "12") }
@@ -87,6 +108,8 @@ object ClientModule {
             "retryable":false,"details":{"current_notice_version":"$version"}}}"""
 
     private val challenges = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val review = UUID.randomUUID()
+    private val uploads = java.util.concurrent.ConcurrentHashMap<Pair<UUID,String>,String>()
     private val attempt = AtomicInteger()
     private var user = UUID.randomUUID()
     private var session = UUID.randomUUID()

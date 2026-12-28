@@ -56,7 +56,7 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
     val session = account?.owner
     if (preparing && session != null) {
         key(session) {
-            com.philong.zexen.presentation.VideoScreen(model.sessions, session) { preparing = false }
+            com.philong.zexen.presentation.VideoScreen(model.sessions, session, model.mediaClient) { preparing = false }
         }
         return
     }
@@ -132,7 +132,7 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false },
             title = { Text("Đăng xuất?") },
-            text = { Text("Dữ liệu tạm và bản nháp trên máy sẽ bị xóa. Nếu không có mạng, bạn chỉ đăng xuất trên máy này.") },
+            text = { Text("Bản nháp và dữ liệu tạm sẽ bị xóa. Nếu chưa xác nhận hủy đăng, video có thể vẫn hiển thị. Hãy kiểm tra trước khi đăng xuất. Khi ngoại tuyến, bạn chỉ thoát trên máy này.") },
             confirmButton = {
                 TextButton({ confirmLogout = false; model.logout() }) {
                     Text("Đăng xuất", color = MaterialTheme.colorScheme.error)

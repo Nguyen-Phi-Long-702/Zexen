@@ -59,6 +59,11 @@ class SessionManager(
     @Synchronized fun active(owner: Owner) = state.value?.owner == owner &&
         owner.generation == generation && retry.now() < appEnd && binding?.valid(now()) == true
 
+    @Synchronized internal fun sessionFor(owner: Owner): String {
+        if (!active(owner)) throw CancellationException()
+        return requireNotNull(binding).session
+    }
+
     @Synchronized fun nextFeed(owner: Owner): Long {
         if (!active(owner)) throw CancellationException()
         return ++feedGeneration
@@ -100,9 +105,8 @@ class SessionManager(
             val previous = cleanup
             scope.async {
                 previous?.await()
-                val cleared = runCatching { disk.withLock { store.clear() } }.isSuccess
                 jobs.joinAll()
-                cleared
+                runCatching { disk.withLock { store.clear() } }.isSuccess
             }.also { cleanup = it }
         }
         return pending.await()

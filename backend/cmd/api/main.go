@@ -20,6 +20,7 @@ import (
 	"zexen/internal/lib/supabase"
 	"zexen/internal/middleware"
 	"zexen/internal/modules/auth"
+	"zexen/internal/modules/feed"
 	"zexen/internal/modules/videos"
 )
 
@@ -87,6 +88,7 @@ func server(cfg config.Config) *http.Server {
 	mux.HandleFunc("POST /api/v1/auth/logout", auth.Logout(cfg))
 	mux.HandleFunc("POST /api/v1/videos/upload", videos.Upload(cfg, limiter))
 	mux.HandleFunc("GET /api/v1/uploads/{id}", videos.Status(cfg, limiter))
+	mux.HandleFunc("POST /api/v1/events", feed.Record(cfg, limiter))
 	feed := videos.Feed(cfg, limiter)
 	mux.HandleFunc("GET /api/v1/feed", feed)
 	mux.HandleFunc("GET /api/v1/feed/popular", feed)

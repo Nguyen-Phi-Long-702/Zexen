@@ -158,6 +158,52 @@ begin
             -- Cách ly corpus PoC cũ của đường nâng cấp trong transaction luôn rollback.
             update public.users set is_banned=true where id not in (u,other);
             declare
+                watch jsonb:=jsonb_build_object('event_id',gen_random_uuid(),'video_id',vid,
+                    'event_type','watch','watch_duration_ms',3000);
+                short_view jsonb:=watch||jsonb_build_object('event_id',gen_random_uuid(),
+                    'event_type','skip','watch_duration_ms',2999);
+                receipt jsonb;
+                before_version bigint;
+                old_count int;
+            begin
+                select input_version into before_version from public.users where id=other;
+                select view_count into old_count from public.videos where id=vid;
+                receipt:=public.record_events(other,other_session,jsonb_build_array(
+                    short_view,watch,watch,short_view||'{"watch_duration_ms":0}',
+                    watch||jsonb_build_object('event_id',gen_random_uuid(),'watch_duration_ms',3001),
+                    watch||jsonb_build_object('event_id',gen_random_uuid(),'video_id',gen_random_uuid()),
+                    short_view||jsonb_build_object('event_id',gen_random_uuid(),'watch_duration_ms',0),
+                    watch||jsonb_build_object('event_id',gen_random_uuid())));
+                if receipt->>'accepted' is distinct from '4' or receipt->>'duplicates' is distinct from '1'
+                    or receipt->>'counted_views' is distinct from '1'
+                    or receipt#>>'{rejected,0,code}' is distinct from 'EVENT_ID_CONFLICT'
+                    or receipt#>>'{rejected,1,code}' is distinct from 'INVALID_DURATION'
+                    or receipt#>>'{rejected,2,code}' is distinct from 'VIDEO_UNAVAILABLE'
+                    or (select input_version from public.users where id=other)<>before_version+4
+                    then raise exception 'mixed receipt %',receipt; end if;
+                if public.record_events(u,s,jsonb_build_array(watch))->>'counted_views' is distinct from '0'
+                    then raise exception 'self view'; end if;
+                update public.daily_video_views set view_date=view_date-1 where user_id=other;
+                if public.record_events(other,other_session,jsonb_build_array(watch,
+                    watch||jsonb_build_object('event_id',gen_random_uuid())))->>'counted_views' is distinct from '1'
+                    then raise exception 'UTC replay'; end if;
+                update public.watch_events set received_at=now()-interval '91 days' where video_id=vid;
+                delete from public.watch_events where received_at<now()-interval '90 days' and video_id=vid;
+                if (select view_count from public.videos where id=vid)<>old_count+2 then raise exception 'raw purge'; end if;
+                update public.videos set duration_ms=2999 where id=vid;
+                if public.record_events(other,other_session,jsonb_build_array(watch))#>>'{rejected,0,code}'
+                    is distinct from 'INVALID_DURATION' then raise exception 'short video'; end if;
+                begin
+                    perform public.record_events(other,other_session,jsonb_build_array(short_view,
+                        watch||'{"watch_duration_ms":"invalid"}'));
+                    raise exception 'invalid cast accepted';
+                exception when invalid_text_representation then null;
+                end;
+                if exists(select from public.watch_events where video_id=vid) then raise exception 'partial write'; end if;
+                raise exception sqlstate 'ZX018';
+            exception when sqlstate 'ZX018' then null;
+            end;
+            declare
                 task jsonb;
                 key uuid;
                 contract text:='lexical-fnv1a-v1-768';

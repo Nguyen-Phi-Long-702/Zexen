@@ -75,6 +75,7 @@ try:
             "refresh_app_session": ["session_id"],
             "claim_cleanup": [],
             "read_feed": ["actor","session","creation","feed","offset","limit","mode","replay"],
+            "record_events": ["actor","session","events"],
             "claim_embedding": [],
             "finish_embedding": ["id","token","contract","vector"],
             "read_videos": ["actor","session","owner","video","filter","limit","before","last"],

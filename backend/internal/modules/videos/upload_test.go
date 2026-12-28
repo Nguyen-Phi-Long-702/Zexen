@@ -117,6 +117,8 @@ func TestUploadFlow(t *testing.T) {
 		{"closed", ok, "DEMO_BUDGET_PAUSED", 0, 0},
 		{"notice", ok, "NOTICE_ACCEPTANCE_REQUIRED", 0, 0},
 		{"repeated", ok, "VALIDATION_ERROR", 0, 0},
+		{"mixed", ok, "INVALID_MULTIPART", 0, 0},
+		{"bodyLimit", ok, "REQUEST_TOO_LARGE", 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var reserved, completed, called, cleaned atomic.Int32
@@ -191,6 +193,10 @@ func TestUploadFlow(t *testing.T) {
 				r.Header.Set("X-Video-SHA256", hash("changed"))
 			case "repeated":
 				r.Header.Add("X-Video-Bytes", "1")
+			case "mixed":
+				r.Header.Set("Content-Type", strings.Replace(r.Header.Get("Content-Type"), "form-data", "mixed", 1))
+			case "bodyLimit":
+				r.ContentLength = maxBody + 1
 			case "truncated":
 				r.Body = io.NopCloser(io.LimitReader(r.Body, r.ContentLength-20))
 			}

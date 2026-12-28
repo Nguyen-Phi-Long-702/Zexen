@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"mime"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -219,7 +220,8 @@ func (a *attempt) run(w http.ResponseWriter, r *http.Request) (reply, *problem) 
 	if r.ContentLength > maxBody {
 		return reply{}, tooLarge
 	}
-	if single(r.Header, "Content-Type") == "" {
+	mediaType, params, err := mime.ParseMediaType(single(r.Header, "Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
 		return reply{}, invalidMultipart
 	}
 	if access, failure := a.call(r.Context(), "upload_access", map[string]any{}); failure != nil {

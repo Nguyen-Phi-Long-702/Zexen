@@ -15,6 +15,8 @@ type Config struct {
 	CloudName   string
 	CloudKey    string
 	CloudSecret string
+	CursorOwner string
+	CursorSigning string
 }
 
 var origin = regexp.MustCompile(`^https://[a-z0-9-]+\.supabase\.co$`)
@@ -28,6 +30,8 @@ func Load() (Config, error) {
 		return Config{}, errors.New("invalid PORT")
 	}
 	cfg := Config{Addr: "0.0.0.0:" + strconv.Itoa(int(port))}
+	cfg.CursorOwner = os.Getenv("CURSOR_OWNER_KEY")
+	cfg.CursorSigning = os.Getenv("CURSOR_SIGNING_KEY")
 	if name := os.Getenv("CLOUDINARY_CLOUD_NAME"); cloudName.MatchString(name) {
 		cfg.CloudName = name
 		cfg.CloudKey = os.Getenv("CLOUDINARY_API_KEY")

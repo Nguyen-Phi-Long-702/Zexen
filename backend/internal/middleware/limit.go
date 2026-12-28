@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"strconv"
 	"sync"
 	"time"
@@ -238,6 +239,10 @@ func (l *Limiter) Public(next http.Handler) http.Handler {
 			if !Allow(w, wait, "RATE_LIMITED") {
 				return
 			}
+		}
+		if r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/api/v1/users/") && strings.HasSuffix(r.URL.Path, "/videos") {
+			next.ServeHTTP(w, r)
+			return
 		}
 		if _, ok := Query(w, r); ok {
 			next.ServeHTTP(w, r)

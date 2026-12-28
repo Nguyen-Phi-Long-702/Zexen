@@ -118,6 +118,25 @@ func TestPostgRESTUpload(t *testing.T) {
 	if w.Code!=200 || !strings.Contains(w.Body.String(),"SUCCEEDED") || strings.Contains(w.Body.String(),"https://") {
 		t.Fatalf("status %d",w.Code)
 	}
+	var status uploadStatus
+	if json.Unmarshal(w.Body.Bytes(), &status) != nil || status.VideoID == nil {
+		t.Fatal("missing video ID")
+	}
+	mux := http.NewServeMux()
+	limiter := middleware.NewLimiter()
+	manage := Manage(cfg, limiter)
+	mux.HandleFunc("GET /api/v1/videos/{id}", manage)
+	mux.HandleFunc("GET /api/v1/users/{id}/videos", manage)
+	for _, path := range []string{"videos/" + *status.VideoID, "users/me/videos?limit=1&status=PUBLISHED"} {
+		req = httptest.NewRequest("GET", "/api/v1/"+path, nil)
+		req.Header.Set("Authorization", "Bearer "+string(token))
+		w = httptest.NewRecorder()
+		limiter.Public(mux).ServeHTTP(w, req)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), *status.VideoID) ||
+			strings.Contains(w.Body.String(), "attempt_assets") || strings.Contains(w.Body.String(), "provider_subject") {
+			t.Fatalf("video read %d", w.Code)
+		}
+	}
 }
 
 const fixtureID = key

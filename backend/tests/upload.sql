@@ -150,6 +150,50 @@ begin
         insert into public.app_sessions(session_id,user_id,provider,provider_subject,expires_at)
             values(other_session,other,'EMAIL',other::text,now()+interval '168 hours');
         if public.get_upload_status(other,other_session,k) is not null then raise exception 'other owner'; end if;
+        declare
+            vid uuid:=(public.get_upload_status(u,s,k)->>'video_id')::uuid;
+            hold text;
+            second_hold text;
+        begin
+            if public.change_video(other,other_session,vid,'DELETE',null,null)->>'code' is distinct from 'NOT_FOUND'
+                or public.change_video(other,other_session,vid,'MODERATION',true,null)->>'code' is distinct from 'NOT_FOUND'
+                or public.read_videos(other,other_session,u,null,null,10,null,null)#>>'{items,0,id}' is distinct from vid::text
+                or public.read_videos(other,other_session,null,vid,null,1,null,null)#>'{items,0}' ? 'upload_request_id'
+                then raise exception 'private fields or permissions'; end if;
+            insert into public.blocks(blocker_id,blocked_user_id) values(u,other);
+            if public.read_videos(other,other_session,null,vid,null,1,null,null)->>'code' is distinct from 'NOT_FOUND'
+                then raise exception 'blocked'; end if;
+            delete from public.blocks where blocker_id=u;
+            foreach hold in array array['OWNER','MODERATION'] loop
+                second_hold:=case hold when 'OWNER' then 'MODERATION' else 'OWNER' end;
+                update public.users set role='admin' where id=u;
+                perform public.change_video(u,s,vid,hold,true,null);
+                perform public.change_video(u,s,vid,second_hold,true,null);
+                if public.change_video(u,s,vid,hold,false,null)->>'code' is distinct from 'CHECK'
+                    then raise exception 'restore without lookup'; end if;
+                perform public.change_video(u,s,vid,hold,false,token);
+                if (select video_count from public.users where id=u)<>0
+                    or public.read_videos(other,other_session,null,vid,null,1,null,null)->>'code' is distinct from 'NOT_FOUND'
+                    or public.read_videos(u,s,u,null,'HIDDEN',1,null,null)#>>'{items,0,status}' is distinct from 'HIDDEN'
+                    then raise exception 'lost hold'; end if;
+                perform public.change_video(u,s,vid,second_hold,false,token);
+                if (select video_count from public.users where id=u)<>1 then raise exception 'lost counter'; end if;
+            end loop;
+            for i in 1..2 loop
+                if public.change_video(u,s,vid,'DELETE',null,null)->>'code' is distinct from 'PENDING'
+                    then raise exception 'delete pending'; end if;
+            end loop;
+            perform public.complete_upload(u,s,k,token,meter);
+            if (select video_count from public.users where id=u)<>0
+                or public.change_video(u,s,vid,'OWNER',false,token)->>'code' is distinct from 'VIDEO_DELETED'
+                or (select count(*) from public.cleanup_jobs where public_id like '%'||token||'%')<>2
+                then raise exception 'deleted resurrected'; end if;
+            update public.cleanup_jobs set state='DONE' where public_id like '%'||token||'%';
+            if public.change_video(u,s,vid,'DELETE',null,null)->>'code' is distinct from 'EMPTY'
+                then raise exception 'repeat delete'; end if;
+            raise sqlstate 'Z0001';
+        exception when sqlstate 'Z0001' then null;
+        end;
         insert into public.upload_requests(user_id,request_id,kind,expected_avatar_version,metadata_hash,
             primary_bytes,primary_sha256,state,attempt_no,attempt_token,attempt_assets)
             values(u,avatar,'AVATAR',0,repeat('a',64),10,repeat('b',64),'SUCCEEDED',1,avatar,

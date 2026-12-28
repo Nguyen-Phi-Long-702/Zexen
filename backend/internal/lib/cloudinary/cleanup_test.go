@@ -2,6 +2,7 @@ package cloudinary
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -9,6 +10,31 @@ import (
 
 	"zexen/internal/config"
 )
+
+func TestRestoreMedia(t *testing.T) {
+	old := client.Transport
+	defer func() { client.Transport = old }()
+	_, _, _, v, cover := sample()
+	cfg := config.Config{CloudName: "fixture", CloudKey: "test", CloudSecret: "test"}
+	for _, valid := range []bool{true, false} {
+		calls := 0
+		client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+			if r.Method != "GET" || r.URL.Host != "api.cloudinary.com" {
+				t.Fatal("restore origin")
+			}
+			asset := []Asset{v, cover}[calls]
+			calls++
+			if !valid && calls == 2 {
+				asset.Version++
+			}
+			data, _ := json.Marshal(asset)
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(data)))}, nil
+		})
+		if Available(context.Background(), cfg, []Asset{v, cover}) != valid || calls != 2 {
+			t.Fatal("restore identity")
+		}
+	}
+}
 
 func TestCleanup(t *testing.T) {
 	const token = "24a7162f-1720-4726-a5f4-d58519d1e434"

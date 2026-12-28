@@ -61,6 +61,31 @@ func Cleanup(ctx context.Context, cfg config.Config, resource, id string, versio
 	return "UNKNOWN", wait
 }
 
+func Available(ctx context.Context, cfg config.Config, assets []Asset) bool {
+	if len(assets) != 2 || !cloud.MatchString(cfg.CloudName) || cfg.CloudKey == "" || cfg.CloudSecret == "" ||
+		!namespace.MatchString(assets[0].ID) || assets[1].ID != strings.TrimSuffix(assets[0].ID, "video")+"thumbnail" {
+		return false
+	}
+	for i, want := range assets {
+		resource := []string{"video", "image"}[i]
+		if want.Resource != resource || want.Version <= 0 || want.AssetID == "" {
+			return false
+		}
+		path := "https://api.cloudinary.com/v1_1/" + cfg.CloudName + "/resources/" + resource + "/upload/" + url.PathEscape(want.ID)
+		req, err := http.NewRequestWithContext(ctx, "GET", path, nil)
+		if err != nil {
+			return false
+		}
+		var got Asset
+		status, _ := cleanupRequest(cfg, req, &got)
+		if status != 200 || got.ID != want.ID || got.AssetID != want.AssetID || got.Resource != resource ||
+			got.Version != want.Version || got.Bytes != want.Bytes {
+			return false
+		}
+	}
+	return true
+}
+
 func cleanupRequest(cfg config.Config, r *http.Request, out any) (int, int) {
 	r.SetBasicAuth(cfg.CloudKey, cfg.CloudSecret)
 	resp, err := client.Do(r)

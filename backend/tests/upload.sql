@@ -318,6 +318,63 @@ begin
                     raise exception sqlstate 'ZX019';
                 exception when sqlstate 'ZX019' then null;
                 end;
+                declare
+                    actors uuid[]:=array[other,gen_random_uuid()];
+                    ids uuid[];
+                    ranking jsonb;
+                    part jsonb;
+                    dimension int;
+                    page_size int;
+                    seed uuid;
+                    spots int[]:='{}';
+                    spot int;
+                    vec extensions.vector(768);
+                begin
+                    insert into auth.users(id) values(actors[2]);
+                    insert into public.users(id,username,display_name,admitted_at,notice_version,notice_accepted_at)
+                        values(actors[2],'second_viewer','Test',now(),'poc-email-v1',now());
+                    select array_agg(id order by id desc) into ids from public.videos where user_id=u
+                        and created_at>now();
+                    for dimension in 1..2 loop
+                        vec:=(array[case dimension when 1 then 1 else -1 end]||array_fill(0,array[767]))::extensions.vector;
+                        update public.videos set embedding=vec,embedding_status='READY',embedding_contract='lexical-fnv1a-v1-768'
+                            where id=any(ids[(dimension-1)*60+1:dimension*60]);
+                        insert into public.likes(user_id,video_id)
+                            select actors[dimension],unnest(ids[(dimension-1)*60+1:(dimension-1)*60+5]);
+                        perform public.compute_user_profile(actors[dimension],'lexical-fnv1a-v1-768');
+                    end loop;
+                    batch:=public.feed_candidates(other,now(),true,'hybrid');
+                    for dimension in 1..2 loop
+                        foreach page_size in array array[1,2,10,20] loop
+                            seed:=gen_random_uuid();
+                            insert into public.feed_sessions(user_id,creation_id,mode,replay,page_size,items,cold_start)
+                                values(actors[dimension],seed,'hybrid',true,page_size,batch->'items',true)
+                                returning items into ranking;
+                            if (select count(distinct x->>'id') from jsonb_array_elements(ranking) x)<>200
+                                or jsonb_array_length(ranking)<>200 then raise exception 'duplicates'; end if;
+                            select jsonb_agg(x order by ord) into part from jsonb_array_elements(ranking)
+                                with ordinality a(x,ord) where ord<=page_size;
+                            if (select count(*) from jsonb_array_elements(part) x where x->>'reason'='exploration')<>
+                                (case page_size when 1 then 0 when 20 then 3 else 1 end)
+                                then raise exception 'exploration count'; end if;
+                            if page_size=1 and (ranking#>>'{0,id}' is distinct from ids[(dimension-1)*60+1]::text
+                                or ranking#>>'{49,id}' is distinct from ids[(dimension-1)*60+50]::text
+                                or ranking#>>'{50,reason}' is distinct from 'popular')
+                                then raise exception 'nearest or rerank %',dimension; end if;
+                        end loop;
+                    end loop;
+                    for i in 1..8 loop
+                        seed:=md5('fixture-'||i::text)::uuid;
+                        insert into public.feed_sessions(id,user_id,creation_id,mode,replay,page_size,items,cold_start)
+                            values(seed,other,seed,'hybrid',true,10,batch->'items',true) returning items into ranking;
+                        select min(ord) into spot from jsonb_array_elements(ranking) with ordinality a(x,ord)
+                            where x->>'reason'='exploration';
+                        spots:=array_append(spots,spot);
+                    end loop;
+                    if (select count(distinct x) from unnest(spots) x)<2 then raise exception 'static slots'; end if;
+                    raise exception sqlstate 'ZX020';
+                exception when sqlstate 'ZX020' then null;
+                end;
                 if public.read_feed(other,other_session,empty_key,null,0,1,'popular',false)->>'empty_reason'
                     is distinct from 'ALL_SEEN' then raise exception 'unstable empty'; end if;
                 first_page:=public.read_feed(other,other_session,first_key,null,0,1,'popular',false);

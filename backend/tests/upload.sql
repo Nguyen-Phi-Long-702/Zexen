@@ -10,6 +10,7 @@ declare
     data jsonb := jsonb_build_object('caption','Đà Nẵng','hashtags',jsonb_build_array('Biển','Biển'),
         'video_bytes',100,'video_sha256',repeat('1',64),'thumbnail_bytes',42,'thumbnail_sha256',repeat('2',64),
         'metadata_hash',repeat('a',64));
+    first_reserved timestamptz;
     meter jsonb := '{"spent_bytes":100,"calls":1}';
     snapshot jsonb := jsonb_build_object('plan','Free','unit','credits','reconciled',true,
         'window_start',now()-interval '720 hours','window_end',now(),'measured_at',now(),
@@ -79,7 +80,10 @@ begin
     update public.cleanup_jobs set state='DONE' where public_id like '%'||token||'%';
     update public.upload_requests set lease_until=now()-interval '1 second',
         attempt_assets=jsonb_set(attempt_assets,'{0,resolved}','true') where request_id=k;
+    select reserved_at into first_reserved from public.upload_requests where user_id=u and request_id=k;
     result := public.reserve_upload(u,s,k,data);
+    if (select reserved_at from public.upload_requests where user_id=u and request_id=k) is distinct from first_reserved
+        then raise exception 'retry moved reservation'; end if;
     perform public.fail_upload(u,k,token,meter,'INVALID_FILE');
     token := (result->>'token')::uuid;
     select jsonb_build_object('spent_bytes',500,'calls',2,'cloud','fixture',
@@ -162,6 +166,18 @@ begin
         or (select count(*) from public.cleanup_jobs where public_id like '%'||token||'%'
             and provider_version in (3,4))<>2
         or (select video_count from public.users where id=u)<>1 then raise exception 'late assets'; end if;
+    perform public.record_usage_review(snapshot,true,false);
+    for i in 4..5 loop
+        result := public.reserve_upload(u,s,gen_random_uuid(),data);
+        if result->>'code' is distinct from 'OK' then raise exception 'intent %',i; end if;
+        update public.upload_requests set lease_until=now()-interval '1 second'
+            where user_id=u and attempt_token=(result->>'token')::uuid;
+    end loop;
+    if public.reserve_upload(u,s,gen_random_uuid(),data)->>'code' is distinct from 'UPLOAD_RATE_LIMITED'
+        then raise exception 'sixth intent'; end if;
+    update public.upload_requests set reserved_at=now()-interval '1 hour' where user_id=u and request_id=k;
+    if public.reserve_upload(u,s,gen_random_uuid(),data)->>'code' is distinct from 'OK'
+        then raise exception 'expired intent still counted'; end if;
     update public.app_sessions set revoked_at=now() where session_id=s;
     if public.get_upload_status(u,s,k) is not null then raise exception 'revoked status'; end if;
     if public.complete_upload(u,s,k,null,null)->>'code'<>'ACCESS_NOT_AVAILABLE' then raise exception 'revocation'; end if;

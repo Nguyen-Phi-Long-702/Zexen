@@ -228,7 +228,7 @@ func (k CursorKeys) Verify(w http.ResponseWriter, actor string, p PageRequest, n
 		return invalid()
 	}
 	var c cursor
-	if json.Unmarshal(raw[:n], &c) != nil || c.Version != p.version() || !c.Position.valid(p.Filter) {
+	if json.Unmarshal(raw[:n], &c) != nil || c.Version != p.version() || !c.valid(p.Filter) {
 		return invalid()
 	}
 	if !hmac.Equal([]byte(c.Owner), []byte(encoding.EncodeToString(mac(k.Owner, []byte(actor))))) {

@@ -415,7 +415,7 @@ Gói thử trên mã `8e07493` vẫn dùng OMX.android.goldfish.vp9.decoder cho 
 
 ## Ngày công 8 · Đặt chỗ và chuyển tiếp video có xác thực
 
-Ngày 28/12/2026, giờ Việt Nam. Bắt đầu từ `main` sạch tại `a43b970`, trùng GitHub. Đã đẩy nhánh `feat/tai-video-qua-proxy` và mở [PR nháp #8](https://github.com/Nguyen-Phi-Long-702/Zexen/pull/8). Sau khi được duyệt, áp migration trên Supabase Zexen và thử một cặp tệp từ nhánh kiểm chứng trong kho riêng. Không merge hoặc triển khai Render.
+Ngày 28/12/2026, giờ Việt Nam. Bắt đầu từ `main` sạch tại `a43b970`, trùng GitHub. Đã đẩy nhánh `feat/tai-video-qua-proxy` và mở [PR #8](https://github.com/Nguyen-Phi-Long-702/Zexen/pull/8) ở trạng thái nháp. Sau khi được duyệt, áp migration trên Supabase Zexen và thử một cặp tệp từ nhánh kiểm chứng trong kho riêng trước khi merge.
 
 ### Đầu vào và phạm vi
 
@@ -465,9 +465,18 @@ Một cặp tệp gốc có 1.195.153 byte. Dự toán riêng lần tải này k
 
 ### Đóng thử nghiệm và bàn giao
 
-Đã đóng hai quyền bằng RPC. /ready của Render cũ đổi từ 200 sang 503 vì chỉ nhận version unreviewed, ngay cả khi review UUID đã đóng. Đã lưu phiên bản, thời điểm và cờ của review đã kết thúc trong `provider_snapshot.closed_poc_review`, đưa nhóm chính sách thử về NULL trong giao dịch có khóa, giữ nguyên số đo và ledger. [Render ready](https://zexen.onrender.com/api/v1/ready) trả lại ready với version unreviewed, cả hai cờ false và TTL 60 giây. Trước khi ghi review mới cần dùng bản backend hiểu UUID. Không tự triển khai.
+Đã đóng hai quyền bằng RPC. /ready của Render cũ đổi từ 200 sang 503 vì chỉ nhận version unreviewed, ngay cả khi review UUID đã đóng. Đã lưu phiên bản, thời điểm và cờ của review đã kết thúc trong `provider_snapshot.closed_poc_review`, đưa nhóm chính sách thử về NULL trong giao dịch có khóa, giữ nguyên số đo và ledger. [Render ready](https://zexen.onrender.com/api/v1/ready) trả lại ready với version unreviewed, cả hai cờ false và TTL 60 giây. Chỉ ghi review tiếp theo sau khi xác nhận bản mới đã chạy trên Render.
 
 Đã thu hồi phiên ứng dụng của tài khoản email tổng hợp, kiểm lại 0 phiên ứng dụng đang mở, số dư cấp cho lần thử còn 0 byte và 0 lần gọi. Giữ chủ thử và hai tài sản để xác minh tiếp. Đã gỡ 9 Actions Secrets tạm và bản nháp riêng chứa bản sao hai tệp. API và giao diện GitHub xác nhận 0 secret trong kho riêng, chi phí Actions phải trả 0 USD tại lần kiểm sau upload. Dùng khóa dịch vụ sẵn có, không tạo khóa mới.
+
+### Triển khai và kiểm tra chính sách trên Render
+
+- Trước merge, GitHub Actions còn trong hạn mức (0,10/18 USD compute, 0/2 GB lưu trữ, 0 USD phải trả). Render Hobby dùng 633,45/750 giờ Free, 72 MB/5 GB và 16/500 phút, dự toán 0 USD. Supabase Free dùng 0,028/0,5 GB DB, 0,047/5 GB egress và 8/50.000 MAU.
+- [CI của PR](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52251332125) đạt tại `3e72699`. Merge lúc 16 giờ 22 phút 43 giây vào [a030fab](https://github.com/Nguyen-Phi-Long-702/Zexen/commit/a030fabd2988df206362574676560b5f64de66a1), cùng nội dung với đầu PR. [CI backend trên main](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52265321785) đạt. Render báo Auto-Deploy, Live sau 49,1 giây và commit triển khai thành công khớp đủ SHA của bản merge.
+- Trước khi ghi chính sách, bản mới trả ready với `unreviewed` và cả hai quyền đóng. Lúc 09:26:21 UTC, gọi `record_usage_review(provider_snapshot, false, false)` trên Supabase Zexen với khóa giao dịch và điều kiện kiểm tra đúng ngày, số đo và số dư. Giữ nguyên snapshot lúc 07:41:40 UTC, bản lưu review cũ, 1.196.295 byte và 2 đơn vị xử lý. Số dư còn 0 byte và 0 lần gọi.
+- [Health](https://zexen.onrender.com/api/v1/health) trả `ok`. Hai lần đọc [readiness](https://zexen.onrender.com/api/v1/ready) đều trả `ready` với cùng UUIDv4 như `get_runtime_policy()` trên Supabase, `upload_allowed=false`, `playback_allowed=false` và `lease_ttl_seconds=60`. Không gửi lại tệp hay cấp thêm hạn mức.
+
+Chốt phạm vi PoC Ngày 8. Bàn giao một video và ảnh bìa đã đối chiếu với Cloudinary. Yêu cầu tải và video cùng ở `PROCESSING`, chưa công bố URL. Giữ đóng cả hai quyền cho đến khi có quyết định cấp hạn mức mới.
 
 ### Giới hạn bằng chứng
 

@@ -202,6 +202,10 @@ begin
             declare
                 batch jsonb;
                 top_id uuid;
+                first_key uuid:=gen_random_uuid();
+                empty_key uuid:=gen_random_uuid();
+                first_page jsonb;
+                next_page jsonb;
             begin
                 if public.feed_candidates(u,now(),false,'popular')->>'initial_empty_reason' is distinct from 'NO_CONTENT'
                     then raise exception 'own clip'; end if;
@@ -214,6 +218,7 @@ begin
                     or public.feed_candidates(other,now(),true,'popular')#>>'{items,0,id}' is distinct from vid::text
                     or not exists(select from public.feed_rows(other,batch->'items',0,10) where dto->>'id'=vid::text)
                     then raise exception 'seen or replay'; end if;
+                perform public.read_feed(other,other_session,empty_key,null,0,1,'popular',false);
                 update public.watch_events set received_at=now()-interval '24 hours' where user_id=other;
                 if public.feed_candidates(other,now(),false,'popular')#>>'{items,0,id}' is distinct from vid::text
                     then raise exception '24h boundary'; end if;
@@ -233,6 +238,28 @@ begin
                     if jsonb_array_length(batch->'items')<>200 or batch#>>'{items,0,id}' is distinct from top_id::text
                         then raise exception 'latest 200 or tie'; end if;
                 end loop;
+                if public.read_feed(other,other_session,empty_key,null,0,1,'popular',false)->>'empty_reason'
+                    is distinct from 'ALL_SEEN' then raise exception 'unstable empty'; end if;
+                first_page:=public.read_feed(other,other_session,first_key,null,0,1,'popular',false);
+                if first_page#>>'{videos,0,id}' is distinct from top_id::text or first_page->>'has_more'<>'true'
+                    or public.read_feed(other,other_session,first_key,null,0,1,'hybrid',false)->>'code'
+                        is distinct from 'FEED_CREATION_CONFLICT' then raise exception 'snapshot conflict'; end if;
+                for i in 1..3 loop
+                    if public.read_feed(other,other_session,first_key,null,0,1,'popular',false) is distinct from first_page
+                        then raise exception 'lost response'; end if;
+                end loop;
+                if (select count(*) from public.feed_sessions where user_id=other and invalidated_at is null)<>2
+                    then raise exception 'unexpected eviction'; end if;
+                update public.videos set status='HIDDEN',moderation_hidden=true where id=(batch#>>'{items,1,id}')::uuid;
+                next_page:=public.read_feed(other,other_session,null,(first_page->>'session_id')::uuid,1,1,'popular',null);
+                if next_page->>'offset' is distinct from '3' or next_page#>>'{videos,0,id}' is distinct from batch#>>'{items,2,id}'
+                    then raise exception 'visibility gap'; end if;
+                insert into public.blocks(blocker_id,blocked_user_id) values(u,other);
+                if public.read_feed(other,other_session,first_key,null,0,1,'popular',false)->>'empty_reason'
+                    is distinct from 'EXHAUSTED' then raise exception 'lost visibility'; end if;
+                perform public.read_feed(other,other_session,gen_random_uuid(),null,0,1,'popular',false);
+                if public.read_feed(other,other_session,empty_key,null,0,1,'popular',false)->>'code'
+                    is distinct from 'FEED_SESSION_EXPIRED' then raise exception 'tombstone'; end if;
                 raise exception sqlstate 'ZX016';
             exception when sqlstate 'ZX016' then null;
             end;

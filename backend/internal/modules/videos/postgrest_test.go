@@ -127,6 +127,19 @@ func TestPostgRESTUpload(t *testing.T) {
 	manage := Manage(cfg, limiter)
 	mux.HandleFunc("GET /api/v1/videos/{id}", manage)
 	mux.HandleFunc("GET /api/v1/users/{id}/videos", manage)
+	mux.HandleFunc("GET /api/v1/feed", Feed(cfg, limiter))
+	for range 2 {
+		req = httptest.NewRequest("GET", "/api/v1/feed?creation_id="+fixtureID, nil)
+		req.Header.Set("Authorization", "Bearer "+string(token))
+		w = httptest.NewRecorder()
+		limiter.Public(mux).ServeHTTP(w, req)
+		var page feedPage
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Videos == nil ||
+			page.Mode != "hybrid" || strings.Contains(w.Body.String(), "session_id") ||
+			strings.Contains(w.Body.String(), *status.VideoID) {
+			t.Fatalf("feed read %d", w.Code)
+		}
+	}
 	for _, path := range []string{"videos/" + *status.VideoID, "users/me/videos?limit=1&status=PUBLISHED"} {
 		req = httptest.NewRequest("GET", "/api/v1/"+path, nil)
 		req.Header.Set("Authorization", "Bearer "+string(token))

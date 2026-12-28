@@ -45,6 +45,13 @@ def race(queries):
         return list(pool.map(run, queries))
 
 
+actor, creation = users[0], uuid.uuid4()
+page = f"select read_feed('{actor}','{actor}','{creation}',null,0,1,'hybrid',false)->>'session_id'"
+sessions = race([page]*5)
+assert sessions[0] and len(set(sessions)) == 1
+assert sql(f"select count(*) from feed_sessions where user_id='{actor}'") == "1"
+print(db, "five concurrent creates, one snapshot")
+
 assert len(set(race([review]*3))) == 3
 def reserve(u):
     return f"""select reserve_upload('{u}','{u}',gen_random_uuid(),jsonb_build_object(

@@ -74,6 +74,7 @@ try:
         for rpc, params in {
             "refresh_app_session": ["session_id"],
             "claim_cleanup": [],
+            "read_feed": ["actor","session","creation","feed","offset","limit","mode","replay"],
             "claim_embedding": [],
             "finish_embedding": ["id","token","contract","vector"],
             "read_videos": ["actor","session","owner","video","filter","limit","before","last"],

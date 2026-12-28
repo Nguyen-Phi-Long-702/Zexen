@@ -34,7 +34,7 @@ func Record(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
 			apperror.Business(w, result.Code)
 			return
 		}
-		if !result.Receipt.valid(size) {
+		if !result.valid(size) {
 			apperror.Write(w, 503)
 			return
 		}

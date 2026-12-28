@@ -70,3 +70,26 @@ for name in ("cleanup", "embedding"):
     outcomes = race([f"select claim_{name}() is not null"]*5)
     assert outcomes.count("t") == 1, name
     print(db, name, "five contenders, one lease")
+
+actor_a, actor_b = users[:2]
+def follow(a, b, desired):
+    return f"select set_relation('{a}','{a}','follow','{b}',{desired})->>'following'"
+
+
+for desired in ("true", "false"):
+    results = race([follow(actor_a,actor_b,desired), follow(actor_b,actor_a,desired)]*2)
+    assert results == [desired]*4
+    expected = int(desired == "true")
+    assert sql(f"""select count(*) from users where id in ('{actor_a}','{actor_b}')
+        and follower_count={expected} and following_count={expected}""") == "2"
+print(db, "reciprocal follow retry counters passed")
+
+target = sql("select id from videos where status='PUBLISHED' order by id limit 1")
+assert target
+before = int(sql(f"select like_count from videos where id='{target}'"))
+for desired in ("true","false"):
+    results = race([f"select set_relation('{a}','{a}','like','{target}',{desired})->>'liked'"
+                    for a in [actor_a,actor_b]*2])
+    assert results == [desired]*4
+    assert int(sql(f"select like_count from videos where id='{target}'")) == before + 2*int(desired=="true")
+print(db, "two viewers repeated likes and unlikes passed")

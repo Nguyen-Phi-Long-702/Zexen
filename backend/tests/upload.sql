@@ -158,6 +158,41 @@ begin
             -- Cách ly corpus PoC cũ của đường nâng cấp trong transaction luôn rollback.
             update public.users set is_banned=true where id not in (u,other);
             declare
+                ver bigint;
+                ack jsonb;
+            begin
+                select input_version into ver from public.users where id=other;
+                for i in 1..20 loop
+                    ack:=public.set_relation(other,other_session,'like',vid,true);
+                    if ack->>'like_count' is distinct from '1' then raise exception 'like replay'; end if;
+                    ack:=public.set_relation(other,other_session,'follow',u,true);
+                    if ack->>'follower_count' is distinct from '1' then raise exception 'follow replay'; end if;
+                end loop;
+                if (select input_version from public.users where id=other)<>ver+2
+                    or public.set_relation(other,other_session,'follow',other,true)->>'code'
+                        is distinct from 'SELF_FOLLOW_NOT_ALLOWED'
+                    then raise exception 'watermark replay'; end if;
+                perform public.change_video(u,s,vid,'OWNER',true,null);
+                if public.set_relation(other,other_session,'like',vid,true)->>'code' is distinct from 'NOT_FOUND'
+                    then raise exception 'like hidden'; end if;
+                update public.users set is_banned=true where id=u;
+                if public.set_relation(other,other_session,'follow',u,true)->>'code' is distinct from 'NOT_FOUND'
+                    then raise exception 'follow banned'; end if;
+                for i in 1..20 loop
+                    ack:=public.set_relation(other,other_session,'like',vid,false);
+                    if ack->'like_count' is distinct from 'null'::jsonb then raise exception 'hidden count'; end if;
+                    ack:=public.set_relation(other,other_session,'follow',u,false);
+                    if ack->'follower_count' is distinct from 'null'::jsonb then raise exception 'banned count'; end if;
+                end loop;
+                if (select input_version from public.users where id=other)<>ver+4
+                    or (select like_count from public.videos where id=vid)<>0
+                    or (select follower_count from public.users where id=u)<>0
+                    or (select following_count from public.users where id=other)<>0
+                    then raise exception 'counter drift'; end if;
+                raise exception sqlstate 'ZX021';
+            exception when sqlstate 'ZX021' then null;
+            end;
+            declare
                 view_key uuid:=gen_random_uuid();
                 page_key uuid:=gen_random_uuid();
                 watch jsonb:=jsonb_build_array(jsonb_build_object('event_id',view_key,'video_id',vid,

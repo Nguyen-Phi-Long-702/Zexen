@@ -71,6 +71,7 @@ begin
                 to_regprocedure('public.record_events(uuid,uuid,jsonb)'),
                 to_regprocedure('public.compute_user_profile(uuid,text)'),
                 to_regprocedure('public.prepare_profile(uuid,uuid,uuid)'),
+                to_regprocedure('public.set_relation(uuid,uuid,text,uuid,boolean)'),
                 to_regprocedure('public.claim_embedding()'),
                 to_regprocedure('public.finish_embedding(uuid,uuid,text,jsonb)'),
                 to_regprocedure('public.read_videos(uuid,uuid,uuid,uuid,text,int,timestamptz,uuid)'),

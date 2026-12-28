@@ -2,13 +2,50 @@ package cloudinary
 
 import (
 	"context"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"zexen/internal/config"
 )
+
+func TestTLSConnectDeadline(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	// Nhận ClientHello nhưng không trả ServerHello.
+	done := make(chan error, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			_, err = io.Copy(io.Discard, conn)
+			_ = conn.Close()
+		}
+		done <- err
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	start := time.Now()
+	conn, err := connect(ctx, "tcp", listener.Addr().String())
+	elapsed := time.Since(start)
+	if conn != nil {
+		_ = conn.Close()
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || elapsed < 19*time.Second || elapsed > 25*time.Second {
+		t.Fatalf("TLS timeout %v after %s", err, elapsed)
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("connection remained open")
+	}
+}
 
 type transport func(*http.Request) (*http.Response, error)
 

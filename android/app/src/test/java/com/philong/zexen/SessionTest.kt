@@ -91,7 +91,7 @@ class SessionTest {
     private suspend fun request(owner: Owner, r: Request = get) =
         sessions.request(owner, r, Policy.Get, clock + 30000) {
             client.newCall(it).execute().use { raw ->
-                if (raw.isSuccessful) Response.success("ok") else Response.error(raw.code, "".toResponseBody())
+                if (raw.isSuccessful) Response.success("ok") else Response.error("".toResponseBody(), raw)
             }
         }
 

@@ -61,6 +61,8 @@ class Retry(
                     Result(response.code(), response.body(), response.problem(), response.retryAfter(),
                         response.raw().cacheResponse != null || response.headers()["Age"] != null)
                 } ?: return timeout
+            } catch (_: java.net.SocketTimeoutException) {
+                Result<T>(408, null, null)
             } catch (_: IOException) {
                 Result<T>(0, null, null)
             } catch (_: IllegalArgumentException) {
@@ -113,6 +115,7 @@ class WarmUp(private val api: HealthApi, private val retry: Retry = Retry()) {
         if (ready.status != 200) return ready.status
         val body = ready.body ?: return -1
         if (body.status != "ready" || body.policy.ttl != 60 || !validVersion(body.policy.version)) return -1
+        if (body.policy.version == "unreviewed" && (body.policy.upload || body.policy.playback)) return -1
         until = start + 60000
         if (retry.now() < until && !ready.cached) lease = body.policy
         return 200

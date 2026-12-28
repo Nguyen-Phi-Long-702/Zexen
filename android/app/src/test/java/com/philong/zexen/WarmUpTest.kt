@@ -107,6 +107,8 @@ class WarmUpTest {
         val network = com.philong.zexen.di.NetworkModule
         val run = WarmUp(network.healthApi(network.retrofit(client)), retry)
         for (invalid in listOf("{}", """{"status":"ready"}""", "<html>",
+            """{"status":"ready","runtime_policy":{"version":"unreviewed","upload_allowed":true,
+                "playback_allowed":false,"lease_ttl_seconds":60}}""",
             """{"status":"ready","runtime_policy":{"version":"invalid","upload_allowed":true,
                 "playback_allowed":true,"lease_ttl_seconds":60}}""")) {
             payload = invalid

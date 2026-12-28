@@ -80,12 +80,19 @@ func TestProbes(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatal("expected exactly one RPC")
 	}
+	review := strings.ReplaceAll(strings.Replace(policy, "unreviewed", "24a7162f-1720-4726-a5f4-d58519d1e434", 1), "false", "true")
+	reviewed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, review)
+	}))
+	defer reviewed.Close()
+	probe(config.Config{URL: reviewed.URL, Key: key}, "ready", 200, review)
 	for _, tc := range []struct {
 		status int
 		body   string
 	}{
 		{401, diagnostic}, {500, policy}, {302, ""}, {200, `{"error":"private-sql"}`},
 		{200, "{}"}, {200, "{"}, {200, policy + "{}"}, {200, strings.Replace(policy, "false", "true", 1)},
+		{200, strings.Replace(policy, "unreviewed", "invalid", 1)},
 		{200, policy + strings.Repeat(" ", (2<<20)+1-len(policy))},
 	} {
 		bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

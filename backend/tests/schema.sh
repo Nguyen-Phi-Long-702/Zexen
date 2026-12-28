@@ -26,7 +26,7 @@ SQL
         fi
         dbsql < tests/grants.sql
     done
-    for sql in tests/{catalog,auth,google,sessions,usage,upload,lexical}.sql; do
+    for sql in tests/{catalog,auth,google,sessions,usage,upload,cleanup,lexical}.sql; do
         echo "$db $sql"
         dbsql < "$sql"
     done

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log"
@@ -8,10 +9,13 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"runtime"
+	"syscall"
 	"time"
 
 	"zexen/internal/config"
+	"zexen/internal/jobs"
 	"zexen/internal/lib/apperror"
 	"zexen/internal/lib/supabase"
 	"zexen/internal/middleware"
@@ -41,10 +45,35 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("listening", "go", runtime.Version(), "startup_us", time.Since(start).Microseconds())
-	if err := s.Serve(listener); err != nil {
+	root, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	dispatcher := jobs.New(cfg)
+	handler := s.Handler
+	s.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r)
+		if r.Pattern != "" && r.Pattern != "/" && r.URL.Path != "/api/v1/health" && r.URL.Path != "/api/v1/ready" {
+			dispatcher.Trigger(false)
+		}
+	})
+	dispatcher.Trigger(false)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		<-root.Done()
+		dispatcher.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if s.Shutdown(ctx) != nil {
+			_ = s.Close()
+		}
+	}()
+	if err := s.Serve(listener); err != http.ErrServerClosed {
+		stop()
+		<-stopped
 		slog.Error("server stopped")
 		os.Exit(1)
 	}
+	<-stopped
 }
 
 func server(cfg config.Config) *http.Server {

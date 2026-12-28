@@ -68,6 +68,11 @@ try:
                    ("rpc/create_auth_challenge", json.dumps({"p_nonce_hash": "f"*64}).encode(), "POST")]
         for rpc, params in {
             "refresh_app_session": ["session_id"],
+            "claim_cleanup": [],
+            "claim_embedding": [],
+            "check_cleanup": ["id","token","key","version"],
+            "finish_cleanup": ["id","token","key","version","result","wait"],
+            "retry_cleanup": ["actor","session","id","key","updated","fixed"],
             "record_usage_review": ["snapshot","upload","playback"],
             "upload_progress": ["user_id","request_id","token","result"],
             "reserve_upload": ["user_id","session_id","request_id","data"],

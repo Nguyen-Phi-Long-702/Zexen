@@ -39,7 +39,8 @@ begin
            pending_calls+coalesce(sum(case kind when 'VIDEO' then 2 else 1 end-coalesce((a->>'calls')::int,0)),0)
       into pending_bytes,pending_calls
       from public.upload_requests r, jsonb_array_elements(r.attempt_assets) a
-      where a->>'resolved'='false';
+      where a->>'resolved'='false' or (a->>'usage_unknown'='true'
+        and not coalesce(p_snapshot->'reconciled_attempts' ? (a->>'token'),false));
     -- Biên trên thận trọng cho storage và xử lý, không ghi thành credit đã bill.
     valid := valid and actual+pending_bytes/1000000000.0+pending_calls/1000.0 < 20;
     allowance := allowance-pending_bytes;

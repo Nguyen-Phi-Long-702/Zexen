@@ -56,3 +56,9 @@ sql(review)
 assert sql("select remaining_calls from operational_usage_daily where upload_allowed order by policy_reviewed_at desc limit 1") == "6"
 assert sql("select count(*) from upload_requests where lease_until>now()") == "2"
 print(db, "concurrent reviews, same owner, global leases and pending reservations passed")
+
+sql("update upload_requests set lease_until=now() where state='UPLOADING'")
+for name in ("cleanup", "embedding"):
+    outcomes = race([f"select claim_{name}() is not null"]*5)
+    assert outcomes.count("t") == 1, name
+    print(db, name, "five contenders, one lease")

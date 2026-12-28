@@ -63,6 +63,11 @@ begin
                 to_regprocedure('public.upload_access(uuid,uuid,uuid,uuid)'),
                 to_regprocedure('public.reserve_upload(uuid,uuid,uuid,jsonb)'),
                 to_regprocedure('public.upload_progress(uuid,uuid,uuid,jsonb)'),
+                to_regprocedure('public.claim_cleanup()'),
+                to_regprocedure('public.check_cleanup(uuid,uuid,text,bigint)'),
+                to_regprocedure('public.finish_cleanup(uuid,uuid,text,bigint,text,int)'),
+                to_regprocedure('public.retry_cleanup(uuid,uuid,uuid,text,timestamptz,boolean)'),
+                to_regprocedure('public.claim_embedding()'),
                 to_regprocedure('public.complete_upload(uuid,uuid,uuid,uuid,jsonb)'),
                 to_regprocedure('public.fail_upload(uuid,uuid,uuid,jsonb,text)'),
                 to_regprocedure('public.get_upload_status(uuid,uuid,uuid)')),false) then

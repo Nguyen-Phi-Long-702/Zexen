@@ -22,6 +22,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".sandbox"
+        }
         release {
             isDebuggable = false
             isMinifyEnabled = false

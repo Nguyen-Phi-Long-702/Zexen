@@ -21,33 +21,33 @@ import (
 )
 
 const (
-	maxBody = 53026816
-	maxVideo = 50 << 20
+	maxBody      = 53026816
+	maxVideo     = 50 << 20
 	maxThumbnail = 512 << 10
 )
 
 var (
-	uuid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	digest = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	uuid             = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	digest           = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	invalidMultipart = &problem{400, "INVALID_MULTIPART"}
-	invalidField = &problem{422, "VALIDATION_ERROR"}
-	invalidFile = &problem{422, "INVALID_FILE"}
-	tooLarge = &problem{413, "REQUEST_TOO_LARGE"}
+	invalidField     = &problem{422, "VALIDATION_ERROR"}
+	invalidFile      = &problem{422, "INVALID_FILE"}
+	tooLarge         = &problem{413, "REQUEST_TOO_LARGE"}
 )
 
 type problem struct {
 	status int
-	code string
+	code   string
 }
 
 type metadata struct {
-	Caption string `json:"caption"`
-	Hashtags []middleware.Text `json:"hashtags"`
-	VideoBytes int64 `json:"video_bytes"`
-	VideoHash string `json:"video_sha256"`
-	ThumbnailBytes int64 `json:"thumbnail_bytes"`
-	ThumbnailHash string `json:"thumbnail_sha256"`
-	Hash string `json:"metadata_hash"`
+	Caption        string            `json:"caption"`
+	Hashtags       []middleware.Text `json:"hashtags"`
+	VideoBytes     int64             `json:"video_bytes"`
+	VideoHash      string            `json:"video_sha256"`
+	ThumbnailBytes int64             `json:"thumbnail_bytes"`
+	ThumbnailHash  string            `json:"thumbnail_sha256"`
+	Hash           string            `json:"metadata_hash"`
 }
 
 func single(h http.Header, name string) string {
@@ -105,7 +105,7 @@ func next(reader *multipart.Reader, file bool) (*multipart.Part, string, *proble
 	for k, values := range part.Header {
 		for _, v := range values {
 			count++
-			size += len(k)+len(v)
+			size += len(k) + len(v)
 		}
 	}
 	h := http.Header(part.Header)
@@ -118,7 +118,8 @@ func next(reader *multipart.Reader, file bool) (*multipart.Part, string, *proble
 	}
 	if file {
 		t, _, err := mime.ParseMediaType(single(h, "Content-Type"))
-		if err != nil || !((name == "video" && t == "video/mp4") || (name == "thumbnail" && t == "image/jpeg")) {
+		valid := (name == "video" && t == "video/mp4") || (name == "thumbnail" && t == "image/jpeg")
+		if err != nil || !valid {
 			return nil, "", invalidMultipart
 		}
 	} else if name != "caption" && name != "hashtags" {
@@ -176,7 +177,7 @@ func copyPart(dst io.Writer, src io.Reader, declared, capBytes int64, expected s
 	h := sha256.New()
 	var prefix [8]byte
 	limited := io.LimitReader(src, declared)
-	n, err := io.ReadFull(limited, prefix[:min(declared,8)])
+	n, err := io.ReadFull(limited, prefix[:min(declared, 8)])
 	if err != nil {
 		if err == io.EOF || err == io.ErrUnexpectedEOF && n > 0 {
 			return invalidFile

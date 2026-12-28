@@ -17,18 +17,18 @@ import (
 )
 
 type Asset struct {
-	ID string `json:"public_id"`
-	Resource string `json:"resource_type"`
-	Version int64 `json:"version"`
-	AssetID string `json:"asset_id"`
-	Bytes int64 `json:"bytes"`
-	Format string `json:"format"`
-	Width int `json:"width"`
-	Height int `json:"height"`
+	ID       string  `json:"public_id"`
+	Resource string  `json:"resource_type"`
+	Version  int64   `json:"version"`
+	AssetID  string  `json:"asset_id"`
+	Bytes    int64   `json:"bytes"`
+	Format   string  `json:"format"`
+	Width    int     `json:"width"`
+	Height   int     `json:"height"`
 	Duration float64 `json:"duration,omitempty"`
-	Video *Codec `json:"video,omitempty"`
-	Audio *Codec `json:"audio,omitempty"`
-	Existing bool `json:"existing,omitempty"`
+	Video    *Codec  `json:"video,omitempty"`
+	Audio    *Codec  `json:"audio,omitempty"`
+	Existing bool    `json:"existing,omitempty"`
 }
 
 type Codec struct {
@@ -44,14 +44,14 @@ func connect(ctx context.Context, network, address string) (net.Conn, error) {
 }
 
 var client = &http.Client{
-	Transport: &http.Transport{DialTLSContext: connect, DisableKeepAlives: true},
+	Transport:     &http.Transport{DialTLSContext: connect, DisableKeepAlives: true},
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
 type progressReader struct {
-	src io.Reader
+	src      io.Reader
 	progress func()
-	spent atomic.Int64
+	spent    atomic.Int64
 }
 
 func (r *progressReader) Read(buf []byte) (int, error) {
@@ -83,12 +83,12 @@ func Upload(ctx context.Context, cfg config.Config, resource, id string, size in
 	}
 	data := envelope.Bytes()
 	body := &progressReader{src: io.MultiReader(bytes.NewReader(data[:split]), src, bytes.NewReader(data[split:])), progress: progress}
-	url := "https://api.cloudinary.com/v1_1/"+cfg.CloudName+"/"+resource+"/upload"
+	url := "https://api.cloudinary.com/v1_1/" + cfg.CloudName + "/" + resource + "/upload"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
 	if err != nil {
 		return Asset{}, 0, ErrStorage
 	}
-	req.ContentLength = int64(len(data))+size
+	req.ContentLength = int64(len(data)) + size
 	req.Header.Set("Content-Type", form.FormDataContentType())
 	req.SetBasicAuth(cfg.CloudKey, cfg.CloudSecret)
 	resp, err := client.Do(req)

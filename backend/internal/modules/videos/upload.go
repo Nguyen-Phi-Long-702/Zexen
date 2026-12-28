@@ -25,35 +25,35 @@ import (
 var (
 	storageFailure = &problem{503, "STORAGE_UNAVAILABLE"}
 	timeoutFailure = &problem{504, "UPLOAD_TIMEOUT"}
-	unavailable = &problem{503, "SERVICE_UNAVAILABLE"}
+	unavailable    = &problem{503, "SERVICE_UNAVAILABLE"}
 )
 
 type reply struct {
-	Code string `json:"code"`
-	Notice string `json:"notice"`
-	Token string `json:"token"`
-	VideoID string `json:"video_id"`
-	Status string `json:"status"`
+	Code      string `json:"code"`
+	Notice    string `json:"notice"`
+	Token     string `json:"token"`
+	VideoID   string `json:"video_id"`
+	Status    string `json:"status"`
 	Embedding string `json:"embedding_status"`
 }
 
 type usage struct {
-	Spent int64 `json:"spent_bytes"`
-	Calls int `json:"calls"`
-	Video *cloudinary.Asset `json:"video,omitempty"`
+	Spent     int64             `json:"spent_bytes"`
+	Calls     int               `json:"calls"`
+	Video     *cloudinary.Asset `json:"video,omitempty"`
 	Thumbnail *cloudinary.Asset `json:"thumbnail,omitempty"`
 }
 
 type attempt struct {
-	cfg config.Config
-	actor auth.Principal
-	key string
-	token string
-	meter usage
-	notice string
-	progress func()
+	cfg       config.Config
+	actor     auth.Principal
+	key       string
+	token     string
+	meter     usage
+	notice    string
+	progress  func()
 	interrupt func()
-	send func(context.Context, config.Config, string, string, int64, io.Reader, func()) (cloudinary.Asset, int64, error)
+	send      func(context.Context, config.Config, string, string, int64, io.Reader, func()) (cloudinary.Asset, int64, error)
 }
 
 func (a *attempt) call(ctx context.Context, name string, extra map[string]any) (reply, *problem) {
@@ -114,7 +114,7 @@ func (a *attempt) file(ctx context.Context, part *multipart.Part, name string, m
 		return unavailable
 	}
 
-	id := "zexen/"+a.key+"/"+a.token+"/"+name
+	id := "zexen/" + a.key + "/" + a.token + "/" + name
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	reader, writer := io.Pipe()
@@ -238,7 +238,7 @@ func (a *attempt) run(w http.ResponseWriter, r *http.Request) (reply, *problem) 
 	ctx, cancel := context.WithCancelCause(r.Context())
 	defer cancel(nil)
 	timer := time.AfterFunc(30*time.Second, func() { cancel(context.DeadlineExceeded) })
-	a.progress = func() { timer.Reset(30*time.Second) }
+	a.progress = func() { timer.Reset(30 * time.Second) }
 	defer timer.Stop()
 	a.interrupt = func() {
 		_ = ctrl.SetReadDeadline(time.Now())
@@ -307,7 +307,7 @@ func Upload(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
 			delete(active, p.UserID)
 			mu.Unlock()
 		}()
-		wait := limiter.Reserve(middleware.Charge{Rule: middleware.Rule{Name:"video",Limit:5,Window:time.Hour}, Principal:p.UserID, Count:1})
+		wait := limiter.Reserve(middleware.Charge{Rule: middleware.Rule{Name: "video", Limit: 5, Window: time.Hour}, Principal: p.UserID, Count: 1})
 		if wait > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 			apperror.WriteCode(w, 429, "UPLOAD_RATE_LIMITED", nil)
@@ -331,7 +331,7 @@ func Upload(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
 			w.WriteHeader(202)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"video": map[string]string{
-			"id":res.VideoID, "upload_request_id":a.key, "status":res.Status, "embedding_status":res.Embedding,
+			"id": res.VideoID, "upload_request_id": a.key, "status": res.Status, "embedding_status": res.Embedding,
 		}})
 	})
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -94,4 +94,28 @@ class WarmUpTest {
         assertTrue(closed)
         assertEquals(408, result.status)
     }
+
+    @Test fun malformedOrCachedReadyNeverOpensPolicy() = runBlocking {
+        var payload = ""
+        val client = com.philong.zexen.di.NetworkModule.client().newBuilder().addInterceptor { chain ->
+            val request = chain.request()
+            val health = request.url.pathSegments.last() == "health"
+            val body = if (health) """{"status":"ok"}""" else payload
+            okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(200).message("OK").header("Age", "1").body(body.toResponseBody()).build()
+        }.build()
+        val network = com.philong.zexen.di.NetworkModule
+        val run = WarmUp(network.healthApi(network.retrofit(client)), retry)
+        for (invalid in listOf("{}", """{"status":"ready"}""", "<html>",
+            """{"status":"ready","runtime_policy":{"version":"invalid","upload_allowed":true,
+                "playback_allowed":true,"lease_ttl_seconds":60}}""")) {
+            payload = invalid
+            assertEquals(-1, run.connect())
+            assertNull(run.policy())
+        }
+        payload = """{"status":"ready","runtime_policy":{"version":"unreviewed","upload_allowed":false,
+            "playback_allowed":false,"lease_ttl_seconds":60}}"""
+        assertEquals(200, run.connect())
+        assertNull(run.policy())
+    }
 }

@@ -43,6 +43,7 @@ type problem struct {
 }
 
 type metadata struct {
+	Wait           int               `json:"wait_seconds,omitempty"`
 	Caption        string            `json:"caption"`
 	Hashtags       []middleware.Text `json:"hashtags"`
 	VideoBytes     int64             `json:"video_bytes"`

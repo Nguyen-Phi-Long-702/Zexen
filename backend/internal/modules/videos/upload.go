@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"zexen/internal/lib/apperror"
 	"zexen/internal/lib/cloudinary"
 	"zexen/internal/lib/supabase"
+	"zexen/internal/middleware"
 	"zexen/internal/modules/auth"
 )
 
@@ -27,6 +29,8 @@ var (
 )
 
 type reply struct {
+	New       bool   `json:"new_intent"`
+	Retry     int    `json:"retry_after"`
 	Code      string `json:"code"`
 	Notice    string `json:"notice"`
 	Token     string `json:"token"`
@@ -45,6 +49,8 @@ type usage struct {
 }
 
 type attempt struct {
+	limiter   *middleware.Limiter
+	retry     int
 	cfg       config.Config
 	actor     auth.Principal
 	key       string
@@ -85,6 +91,7 @@ func (a *attempt) call(ctx context.Context, name string, extra map[string]any) (
 	case "INVALID_MEDIA_METADATA":
 		return res, &problem{422, res.Code}
 	case "UPLOAD_BUSY", "UPLOAD_RATE_LIMITED":
+		a.retry = max(1, res.Retry)
 		return res, &problem{429, res.Code}
 	default:
 		return res, unavailable
@@ -292,6 +299,9 @@ func (a *attempt) run(w http.ResponseWriter, r *http.Request) (reply, *problem) 
 		}
 		return reply{}, failure
 	}
+	if a.limiter != nil {
+		m.Wait = int((a.limiter.UploadWait(a.actor.UserID, "VIDEO", a.key) + time.Second - 1) / time.Second)
+	}
 	claim, failure := a.call(ctx, "reserve_upload", map[string]any{"p_data": m})
 	if failure != nil {
 		return reply{}, failure
@@ -302,6 +312,9 @@ func (a *attempt) run(w http.ResponseWriter, r *http.Request) (reply, *problem) 
 			return reply{}, unavailable
 		}
 		a.token = claim.Token
+		if claim.New && a.limiter != nil {
+			a.limiter.ReserveUpload(a.actor.UserID, "VIDEO", a.key)
+		}
 	case "REPLAY":
 	default:
 		return reply{}, unavailable
@@ -316,11 +329,11 @@ func (a *attempt) run(w http.ResponseWriter, r *http.Request) (reply, *problem) 
 	return res, failure
 }
 
-func Upload(cfg config.Config) http.HandlerFunc {
-	return uploadHandler(cfg, cloudinary.Upload, cloudinary.Inspect)
+func Upload(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
+	return uploadHandler(cfg, limiter, cloudinary.Upload, cloudinary.Inspect)
 }
 
-func uploadHandler(cfg config.Config,
+func uploadHandler(cfg config.Config, limiter *middleware.Limiter,
 	send func(context.Context, config.Config, string, string, int64, io.Reader, func()) (cloudinary.Asset, int64, error),
 	inspect func(context.Context, string, cloudinary.Asset, cloudinary.Asset) (cloudinary.Delivery, error),
 ) http.HandlerFunc {
@@ -347,13 +360,13 @@ func uploadHandler(cfg config.Config,
 			return
 		}
 		// Chỉ RPC biết khóa nào thực sự tạo ý định mới, kể cả sau restart.
-		a := attempt{cfg: cfg, actor: p, key: key,
+		a := attempt{cfg: cfg, actor: p, key: key, limiter: limiter,
 			send: send, inspect: inspect}
 		res, failure := a.run(w, r)
 		if failure != nil {
 			var details any
 			if failure.status == 429 {
-				w.Header().Set("Retry-After", "60")
+				w.Header().Set("Retry-After", strconv.Itoa(a.retry))
 			}
 			if failure.code == "NOTICE_ACCEPTANCE_REQUIRED" {
 				details = map[string]string{"current_notice_version": a.notice}

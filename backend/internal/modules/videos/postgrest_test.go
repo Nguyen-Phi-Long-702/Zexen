@@ -72,7 +72,7 @@ func TestPostgRESTUpload(t *testing.T) {
 	}
 	cfg := config.Config{URL: db.URL, Key: "test", Publishable: "test", CloudName: "fixture", CloudKey: "test", CloudSecret: "test"}
 	var calls atomic.Int32
-	handler := uploadHandler(cfg, func(_ context.Context, _ config.Config, kind, id string, _ int64, src io.Reader, _ func()) (cloudinary.Asset, int64, error) {
+	handler := uploadHandler(cfg, middleware.NewLimiter(), func(_ context.Context, _ config.Config, kind, id string, _ int64, src io.Reader, _ func()) (cloudinary.Asset, int64, error) {
 		crash("reserved")
 		calls.Add(1)
 		n, err := io.Copy(io.Discard, src)

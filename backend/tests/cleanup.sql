@@ -73,6 +73,18 @@ begin
     if public.retry_cleanup(u,s,job_id,target,stamp,true) then raise exception 'repeat'; end if;
     if not exists(select from public.admin_audit_log where target_id=job_id and actor_id=u)
         then raise exception 'missing audit'; end if;
+    for n in 2..5 loop
+        update public.upload_requests set lease_until=now() where user_id=u;
+        if public.reserve_upload(u,s,gen_random_uuid(),payload)->>'code' is distinct from 'OK'
+            then raise exception 'avatar rate %',n; end if;
+    end loop;
+    if public.reserve_upload(u,s,gen_random_uuid(),payload)->>'code' is distinct from 'UPLOAD_RATE_LIMITED'
+        then raise exception 'sixth avatar'; end if;
+    update public.upload_requests set lease_until=now() where user_id=u;
+    if public.reserve_upload(u,s,gen_random_uuid(),jsonb_build_object('caption','Test','hashtags','[]'::jsonb,
+        'video_bytes',100,'video_sha256',repeat('1',64),'thumbnail_bytes',42,'thumbnail_sha256',repeat('2',64),
+        'metadata_hash',repeat('a',64)))->>'code' is distinct from 'OK'
+        then raise exception 'shared rate instead of slots'; end if;
     raise notice 'reclaim, absent, late asset, attempt fencing, expiry, backoff, audit passed';
 end
 $$;

@@ -85,7 +85,7 @@ func server(cfg config.Config) *http.Server {
 	mux.HandleFunc("POST /api/v1/auth/google", auth.Google(cfg, limiter))
 	mux.HandleFunc("POST /api/v1/auth/refresh", auth.RefreshSession(cfg, limiter))
 	mux.HandleFunc("POST /api/v1/auth/logout", auth.Logout(cfg))
-	mux.HandleFunc("POST /api/v1/videos/upload", videos.Upload(cfg))
+	mux.HandleFunc("POST /api/v1/videos/upload", videos.Upload(cfg, limiter))
 	mux.HandleFunc("GET /api/v1/uploads/{id}", videos.Status(cfg, limiter))
 	mux.HandleFunc("/api/v1/uploads/{id}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Allow", "GET, HEAD")

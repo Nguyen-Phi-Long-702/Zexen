@@ -43,6 +43,7 @@ begin
     if public.get_runtime_policy() @> '{"upload_allowed":true}' then raise exception 'missing'; end if;
     for sample in select * from (values
         ('{"unit":"GB"}'::jsonb), ('{"reconciled":false}'), ('{"reflected_bytes":1}'),
+        ('{"actual_credits":"invalid"}'), ('{"window_start":"invalid"}'),
         (jsonb_build_object('window_start',now()-interval '719 hours'))
     ) as cases(patch) loop
         perform public.record_usage_review(snapshot||sample.patch,true,true);

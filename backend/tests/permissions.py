@@ -40,7 +40,11 @@ def request(path, token, data=None, method=None):
 
 
 def sql(query):
-    return subprocess.check_output(["sudo", "-u", "postgres", "psql", "-XAt", db, "-c", query], text=True).splitlines()
+    result = subprocess.run(["sudo", "-u", "postgres", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", db],
+                            input=query, text=True, capture_output=True, timeout=15)
+    if result.returncode:
+        raise RuntimeError("isolated SQL fixture failed")
+    return result.stdout.splitlines()
 
 
 env = dict(os.environ, PGRST_DB_URI="postgresql:///" + db + "?host=/var/run/postgresql",

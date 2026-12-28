@@ -57,6 +57,12 @@ func (l *Limiter) Reserve(charges ...Charge) time.Duration {
 	return l.reserve("", false, charges...)
 }
 
+func (l *Limiter) UploadWait(actor, kind, id string) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.reserve(id, true, Charge{Rule{kind, 5, time.Hour}, actor, 1})
+}
+
 func (l *Limiter) ReserveUpload(actor, kind, id string) time.Duration {
 	if id == "" || (kind != "VIDEO" && kind != "AVATAR") {
 		return time.Second

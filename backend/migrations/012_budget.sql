@@ -5,21 +5,44 @@ returns uuid language plpgsql security definer set search_path = ''
 as $$
 declare
     reviewed timestamptz;
-    measured timestamptz := (p_snapshot->>'measured_at')::timestamptz;
-    window_end timestamptz := (p_snapshot->>'window_end')::timestamptz;
-    actual numeric := (p_snapshot->>'actual_credits')::numeric;
-    forecast numeric := (p_snapshot->>'forecast_credits')::numeric;
-    allowance bigint := (p_snapshot->>'upload_bytes')::bigint;
-    calls int := (p_snapshot->>'upload_calls')::int;
+    measured timestamptz;
+    window_end timestamptz;
+    actual numeric;
+    forecast numeric;
+    allowance bigint;
+    calls int;
     version uuid;
     valid boolean;
     pending_bytes bigint;
     pending_calls bigint;
-    reflected_bytes bigint := coalesce((p_snapshot->>'reflected_bytes')::bigint,0);
-    reflected_calls bigint := coalesce((p_snapshot->>'reflected_calls')::bigint,0);
+    reflected_bytes bigint;
+    reflected_calls bigint;
 begin
     perform pg_advisory_xact_lock(90101,1);
     perform pg_advisory_xact_lock(90101,4);
+    begin
+        measured := (p_snapshot->>'measured_at')::timestamptz;
+        window_end := (p_snapshot->>'window_end')::timestamptz;
+        actual := (p_snapshot->>'actual_credits')::numeric;
+        forecast := (p_snapshot->>'forecast_credits')::numeric;
+        allowance := (p_snapshot->>'upload_bytes')::bigint;
+        calls := (p_snapshot->>'upload_calls')::int;
+        reflected_bytes := coalesce((p_snapshot->>'reflected_bytes')::bigint,0);
+        reflected_calls := coalesce((p_snapshot->>'reflected_calls')::bigint,0);
+        perform (p_snapshot->>'window_start')::timestamptz, (p_snapshot->>'storage_bytes')::bigint;
+        if allowance<0 or calls<0 or reflected_bytes<0 or reflected_calls<0 then
+            p_snapshot:=null;
+        end if;
+    exception when data_exception then
+        p_snapshot:=null;
+    end;
+    if p_snapshot is null then
+        measured:=null;
+        allowance:=0;
+        calls:=0;
+        reflected_bytes:=0;
+        reflected_calls:=0;
+    end if;
     reviewed := clock_timestamp();
     version := gen_random_uuid();
     -- Operator xác nhận phần đã nằm trong snapshot trên cùng tập ngày UTC còn lưu.
@@ -112,7 +135,12 @@ begin
         end if;
     elsif (select count(*) from public.upload_requests where user_id=p_user_id and kind=media
         and reserved_at>started-interval '1 hour' and reserved_at<=started) >= 5 then
-        return '{"code":"UPLOAD_RATE_LIMITED"}';
+        return jsonb_build_object('code','UPLOAD_RATE_LIMITED','retry_after',
+            (select ceil(extract(epoch from min(reserved_at)+interval '1 hour'-started))
+             from public.upload_requests where user_id=p_user_id and kind=media
+                and reserved_at>started-interval '1 hour' and reserved_at<=started));
+    elsif (p_data->>'wait_seconds')::int>0 then
+        return jsonb_build_object('code','UPLOAD_RATE_LIMITED','retry_after',(p_data->>'wait_seconds')::int);
     end if;
     if (select count(*)>=2 or bool_or(user_id=p_user_id)
         from public.upload_requests where lease_until>started) then
@@ -161,7 +189,7 @@ begin
             attempt_assets=attempt_assets||jsonb_build_array(inventory),updated_at=started
             where user_id=p_user_id and request_id=p_request_id;
     end if;
-    return jsonb_build_object('code','OK','token',token,'video_id',vid);
+    return jsonb_build_object('code','OK','token',token,'video_id',vid,'new_intent',old_request.request_id is null);
 end
 $$;
 

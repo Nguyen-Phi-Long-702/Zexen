@@ -73,7 +73,9 @@ internal object Probe {
         val extractor = android.media.MediaExtractor()
         try {
             extractor.setDataSource(file.absolutePath)
-            extractor.selectTrack(0)
+            extractor.selectTrack((0 until extractor.trackCount).single {
+                extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            })
             var samples = 0
             var last = -1L
             while (extractor.sampleTime >= 0) {

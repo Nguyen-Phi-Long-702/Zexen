@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          ref: 8e074938eefc2d7aa231a137f6ee43dc361b8bbd
+          ref: 87a23186198b9f7a843102855ecf35527e91f2b8
           path: reviewed
           persist-credentials: false
           sparse-checkout: android

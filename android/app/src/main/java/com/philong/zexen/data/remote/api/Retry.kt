@@ -26,7 +26,7 @@ fun Response<*>.problem(): Problem? = errorBody()?.use {
     runCatching { Json.decodeFromString<Envelope>(it.string()).error.takeIf(Problem::valid) }.getOrNull()
 }
 
-private fun Response<*>.retryAfter(): Long {
+internal fun Response<*>.retryAfter(): Long {
     val value = headers()["Retry-After"] ?: return 0
     if (value.all(Char::isDigit)) return (value.toLongOrNull() ?: Long.MAX_VALUE)
         .coerceAtMost(Long.MAX_VALUE / 1000) * 1000

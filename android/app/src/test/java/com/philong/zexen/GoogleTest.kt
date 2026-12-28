@@ -2,7 +2,6 @@ package com.philong.zexen
 
 import com.philong.zexen.data.remote.api.GoogleRequest
 import com.philong.zexen.di.NetworkModule
-import com.philong.zexen.presentation.auth.GOOGLE_NOTICE
 import com.philong.zexen.presentation.auth.nonceDigest
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -56,8 +55,8 @@ class GoogleTest {
         assertEquals(600, challenge.ttl)
         val login = api.google(GoogleRequest(challenge.id, challenge.nonce, "fixture"))
         assertEquals("A", login.body()?.user?.displayName)
-        api.google(GoogleRequest("next", "abc", "fixture", notice = GOOGLE_NOTICE))
-        api.google(GoogleRequest("new", "abc", "fixture", "invite", "abc", GOOGLE_NOTICE))
+        api.google(GoogleRequest("next", "abc", "fixture", notice = "fixture-v1"))
+        api.google(GoogleRequest("new", "abc", "fixture", "invite", "abc", "fixture-v1"))
         assertEquals(4, calls)
     }
 }

@@ -163,10 +163,14 @@ class SessionManager(
         }
         val response = try { call.await() } finally { call.cancel() }
         val data = response.body
-        val ok = if (google) response.status in listOf(200, 201) else response.status == if (register) 201 else 200
+        val ok = response.status == if (register) 201 else 200
         if (ok && data != null && (google || !data.verified) && publish(expected, null, data, google, start))
             return Result(response.status, Unit, null)
         return Result(response.status, null, response.error, response.waitMs)
+    }
+
+    internal suspend fun cancelLogin(expected: Long) {
+        if (generation == expected && state.value == null) reset(expected)
     }
 
     suspend fun prepare(): Boolean {

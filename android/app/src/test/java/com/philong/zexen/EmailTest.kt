@@ -3,8 +3,7 @@ package com.philong.zexen
 import com.philong.zexen.data.remote.api.LoginRequest
 import com.philong.zexen.data.remote.api.RegisterRequest
 import com.philong.zexen.di.NetworkModule
-import com.philong.zexen.presentation.auth.NOTICE
-import com.philong.zexen.presentation.auth.displayName
+import com.philong.zexen.presentation.auth.*
 import com.philong.zexen.presentation.auth.points
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -20,6 +19,24 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class EmailTest {
+    @Test fun inputsAndVersion() {
+        assertEquals(null, packagedNotice)
+        assertFalse(noticeMatches(null, null))
+        assertFalse(noticeMatches("new", "old"))
+        assertEquals(true, noticeMatches("new", "new"))
+        assertEquals(true, validEmail("  a+b@demo.example  "))
+        listOf("a@", "@host", "a@@x.y", ".a@host.org", "a@-b.org", "a b@x.org").forEach {
+            assertFalse(validEmail(it))
+        }
+        assertFalse(validUsername("ab"))
+        assertFalse(validUsername("đẹp"))
+        assertEquals(true, validUsername("A_1"))
+        assertFalse(validUsername("x".repeat(21)))
+        assertFalse(validName(" "))
+        assertFalse(validName("A\u0000"))
+        assertEquals(true, validName("A\u0301".repeat(50)))
+        assertFalse(validName("x".repeat(51)))
+    }
     @Test
     fun nameUsesNormalizedCodePoints() {
         assertEquals("Á", displayName(" A\u0301 "))
@@ -41,7 +58,7 @@ class EmailTest {
             val json = Json.parseToJsonElement(buffer.readUtf8()).jsonObject
             assertEquals(" pass123", json.getValue("password").jsonPrimitive.content)
             if (count == 0) assertFalse("notice_version" in json)
-            else assertEquals(NOTICE, json.getValue("notice_version").jsonPrimitive.content)
+            else assertEquals("fixture-v1", json.getValue("notice_version").jsonPrimitive.content)
             assertEquals(count == 2, "invitation_code" in json)
             count++
             val response = """
@@ -57,8 +74,8 @@ class EmailTest {
         val api = NetworkModule.authApi(NetworkModule.retrofit(fake))
         val address = "test@example.invalid"
         assertEquals(890, api.login(LoginRequest(address, " pass123")).body()!!.session.ttl)
-        assertFalse(api.login(LoginRequest(address, " pass123", NOTICE)).body()!!.verified)
-        val result = api.register(RegisterRequest(address, " pass123", "fixture", "abc", "A", NOTICE))
+        assertFalse(api.login(LoginRequest(address, " pass123", "fixture-v1")).body()!!.verified)
+        val result = api.register(RegisterRequest(address, " pass123", "fixture", "abc", "A", "fixture-v1"))
         assertEquals(201, result.code())
         assertEquals(3, count)
     }

@@ -62,6 +62,7 @@ begin
                 to_regprocedure('public.record_usage_review(jsonb,boolean,boolean)'),
                 to_regprocedure('public.upload_access(uuid,uuid,uuid,uuid)'),
                 to_regprocedure('public.reserve_upload(uuid,uuid,uuid,jsonb)'),
+                to_regprocedure('public.upload_progress(uuid,uuid,uuid,jsonb)'),
                 to_regprocedure('public.complete_upload(uuid,uuid,uuid,uuid,jsonb)'),
                 to_regprocedure('public.fail_upload(uuid,uuid,uuid,jsonb,text)'),
                 to_regprocedure('public.get_upload_status(uuid,uuid,uuid)')),false) then

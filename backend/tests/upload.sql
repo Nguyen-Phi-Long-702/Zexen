@@ -65,6 +65,8 @@ begin
         and attempt_assets->0->'video'->>'resource_type'='video'
         and (attempt_assets->0->>'reserved_bytes')::int=131214) then raise exception 'inventory'; end if;
     set local role service_role;
+    perform public.upload_progress(u,k,token,'{"spent_bytes":90,"calls":1}');
+    perform public.upload_progress(u,k,token,'{"spent_bytes":50,"calls":0}');
     perform public.fail_upload(u,k,token,meter,'INVALID_FILE');
     perform public.fail_upload(u,k,token,meter,'INVALID_FILE');
     if public.reserve_upload(u,s,k,data)->>'code'<>'REPLAY' then raise exception 'unresolved'; end if;
@@ -167,6 +169,10 @@ begin
             and provider_version in (3,4))<>2
         or (select video_count from public.users where id=u)<>1 then raise exception 'late assets'; end if;
     perform public.record_usage_review(snapshot,true,false);
+    if (select remaining_calls from public.operational_usage_daily where upload_allowed) is distinct from 1 then
+        raise exception 'review reset spent';
+    end if;
+    perform public.record_usage_review(snapshot||'{"reflected_bytes":1600,"reflected_calls":7}',true,false);
     for i in 4..5 loop
         result := public.reserve_upload(u,s,gen_random_uuid(),data);
         if result->>'code' is distinct from 'OK' then raise exception 'intent %',i; end if;

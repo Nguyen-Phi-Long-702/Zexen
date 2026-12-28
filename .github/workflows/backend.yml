@@ -2,7 +2,7 @@ name: Backend
 
 on:
   push:
-    branches: [main, feat/catalog-db-api, feat/auth-session]
+    branches: [main, feat/catalog-db-api, feat/auth-session, feat/upload-budget-recovery]
     paths: ['backend/**', '.github/workflows/backend.yml']
   pull_request:
     paths: ['backend/**', '.github/workflows/backend.yml']

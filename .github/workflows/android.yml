@@ -2,7 +2,7 @@ name: Android
 
 on:
   push:
-    branches: [main, feat/android-session]
+    branches: [main, feat/android-session, feat/android-notice]
     paths: ['android/**', '.github/workflows/android.yml']
   pull_request:
     paths: ['android/**', '.github/workflows/android.yml']
@@ -73,21 +73,22 @@ jobs:
           apkanalyzer apk summary "$apk"
           sha256sum "$apk"
       - name: Tạo APK kiểm thử biệt lập
-        if: github.ref == 'refs/heads/feat/android-session'
+        if: github.ref == 'refs/heads/feat/android-session' || github.ref == 'refs/heads/feat/android-notice'
         run: |
           ./gradlew --no-daemon -PisolatedHttp assembleDebug assembleDebugAndroidTest
           git diff --exit-code -- app/gradle.lockfile
           test "$(apkanalyzer manifest application-id app/build/outputs/apk/debug/app-debug.apk)" = com.philong.zexen.sandbox
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
           sha256sum app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: github.ref == 'refs/heads/feat/android-session'
+        if: github.ref == 'refs/heads/feat/android-session' || github.ref == 'refs/heads/feat/android-notice'
         with:
           name: sandbox
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 1
           if-no-files-found: error
       - name: Kiểm tra trên Android
-        if: github.ref == 'refs/heads/feat/android-session'
+        if: github.ref == 'refs/heads/feat/android-session' || github.ref == 'refs/heads/feat/android-notice'
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           df -h "$HOME"

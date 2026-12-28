@@ -2,7 +2,7 @@ name: Android
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/android-session]
     paths: ['android/**', '.github/workflows/android.yml']
   pull_request:
     paths: ['android/**', '.github/workflows/android.yml']
@@ -72,6 +72,33 @@ jobs:
           test "$(apkanalyzer manifest debuggable "$apk")" = false
           apkanalyzer apk summary "$apk"
           sha256sum "$apk"
+      - name: Tạo APK kiểm thử biệt lập
+        if: github.ref == 'refs/heads/feat/android-session'
+        run: |
+          ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+          git diff --exit-code -- app/gradle.lockfile
+          test "$(apkanalyzer manifest application-id app/build/outputs/apk/debug/app-debug.apk)" = com.philong.zexen.sandbox
+          sha256sum app/build/outputs/apk/debug/app-debug.apk
+      - name: Kiểm tra trên Android
+        if: github.ref == 'refs/heads/feat/android-session'
+        run: |
+          sudo chmod 666 /dev/kvm
+          sdkmanager 'system-images;android-35;default;x86_64' 'emulator'
+          echo no | avdmanager create avd -n isolated -k 'system-images;android-35;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -avd isolated -no-window -no-snapshot -no-audio -gpu swiftshader_indirect > "$RUNNER_TEMP/avd.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 180 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell am instrument -w com.philong.zexen.sandbox.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/results"
+          grep -E '^OK \([1-9][0-9]* tests?\)' "$RUNNER_TEMP/results"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: github.ref == 'refs/heads/feat/android-session' && contains(github.event.head_commit.message, 'Pixel')
+        with:
+          name: sandbox
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 1
+          if-no-files-found: error
       - name: Chuẩn bị bản ký từ commit đã duyệt
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

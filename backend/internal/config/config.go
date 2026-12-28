@@ -12,11 +12,15 @@ type Config struct {
 	URL         string
 	Key         string
 	Publishable string
+	CloudName   string
+	CloudKey    string
+	CloudSecret string
 }
 
 var origin = regexp.MustCompile(`^https://[a-z0-9-]+\.supabase\.co$`)
 var secret = regexp.MustCompile(`^sb_secret_[A-Za-z0-9_-]+$`)
 var publishable = regexp.MustCompile(`^sb_publishable_[A-Za-z0-9_-]+$`)
+var cloudName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
 func Load() (Config, error) {
 	port, err := strconv.ParseUint(os.Getenv("PORT"), 10, 16)
@@ -24,6 +28,11 @@ func Load() (Config, error) {
 		return Config{}, errors.New("invalid PORT")
 	}
 	cfg := Config{Addr: "0.0.0.0:" + strconv.Itoa(int(port))}
+	if name := os.Getenv("CLOUDINARY_CLOUD_NAME"); cloudName.MatchString(name) {
+		cfg.CloudName = name
+		cfg.CloudKey = os.Getenv("CLOUDINARY_API_KEY")
+		cfg.CloudSecret = os.Getenv("CLOUDINARY_API_SECRET")
+	}
 	url, key := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SECRET_KEY")
 	if origin.MatchString(url) && secret.MatchString(key) {
 		cfg.URL, cfg.Key = url, key

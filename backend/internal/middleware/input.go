@@ -124,7 +124,7 @@ func Decode(body []byte, dst any) int {
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	if dec.Decode(dst) != nil || validate.Struct(dst) != nil {
+	if dec.Decode(dst) != nil || (reflect.TypeOf(dst).Elem().Kind() == reflect.Struct && validate.Struct(dst) != nil) {
 		return 422
 	}
 	var extra json.RawMessage

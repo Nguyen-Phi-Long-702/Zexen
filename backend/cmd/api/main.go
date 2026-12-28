@@ -16,6 +16,7 @@ import (
 	"zexen/internal/lib/supabase"
 	"zexen/internal/middleware"
 	"zexen/internal/modules/auth"
+	"zexen/internal/modules/videos"
 )
 
 func main() {
@@ -53,6 +54,7 @@ func server(cfg config.Config) *http.Server {
 	mux.HandleFunc("POST /api/v1/auth/login", auth.Email(cfg, limiter, false))
 	mux.HandleFunc("POST /api/v1/auth/challenge", auth.Challenge(cfg, limiter))
 	mux.HandleFunc("POST /api/v1/auth/google", auth.Google(cfg, limiter))
+	mux.HandleFunc("POST /api/v1/videos/upload", videos.Upload(cfg, limiter))
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"status":"ok"}`)
 	})
@@ -69,7 +71,7 @@ func server(cfg config.Config) *http.Server {
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/challenge", "/api/v1/auth/google":
+		case "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/challenge", "/api/v1/auth/google", "/api/v1/videos/upload":
 			w.Header().Set("Allow", "POST")
 			apperror.Write(w, 405)
 			return

@@ -412,3 +412,64 @@ Gói thử trên mã `8e07493` vẫn dùng OMX.android.goldfish.vp9.decoder cho 
 - Clip tổng hợp và cặp tệp đã đo dùng cho PoC kế tiếp. Bản chính chỉ chuẩn bị tại máy sau đăng nhập. Chưa chạy proxy, xác minh server, Range, CDN, upload hay publish. Không coi fast-start tại máy là bằng chứng server đạt. Chưa chuyển ngày.
 - **Ngày 7 chưa đủ bằng chứng nghiệm thu.** Không đăng nhập theo chỉ định nên chưa đi từ phiên hợp lệ đến màn media trên bản ký. Chưa so ảnh cùng trạng thái với demo đã kết xuất. Kiểm tra trên Pixel 4 giả lập theo yêu cầu. Tệp biên dùng hộp đệm, lỗi ghi dùng bộ nhớ ảo, nguồn không khai báo độ dài dùng pipe nội bộ. Chưa kiểm phân vùng đầy thật, URI của dịch vụ cloud thật hoặc thiết bị thiếu Photo Picker để quan sát tự chuyển sang ACTION_OPEN_DOCUMENT.
 - Mẫu gốc lưu ngoài repo, có thể dùng lại để kiểm hiệu năng và tương thích. Duy trì trạng thái chờ T03/G04 cho đến khi có bằng chứng tương ứng. Không mở tester.
+
+## Ngày công 8 · Đặt chỗ và chuyển tiếp video có xác thực
+
+Ngày 28/12/2026, giờ Việt Nam. Bắt đầu từ `main` sạch tại `a43b970`, trùng GitHub. Đã đẩy nhánh `feat/tai-video-qua-proxy` và mở [PR nháp #8](https://github.com/Nguyen-Phi-Long-702/Zexen/pull/8). Sau khi được duyệt, áp migration trên Supabase Zexen và thử một cặp tệp từ nhánh kiểm chứng trong kho riêng. Không merge hoặc triển khai Render.
+
+### Đầu vào và phạm vi
+
+- Đã đối chiếu SHA-256 của hai tệp trong `Xuat-8e07493` với kết quả Ngày 7 ở trên. Video 1.172.565 byte và ảnh bìa 22.588 byte. Một lần gửi cần giữ 1.326.225 byte gồm 65.536 byte dự phòng cho mỗi lời gọi. Số byte đã truyền được đối soát riêng bên dưới. Không đưa tệp vào Git.
+- [Đối soát](../backend/migrations/006_usage.sql) và [giao dịch video](../backend/migrations/007_upload.sql) dùng chung chính sách của /ready. Review có hiệu lực tối đa 24 giờ. Ngân sách cấp cho mỗi review do người vận hành xác nhận sau khi trừ cam kết còn treo. Chưa có review thì cả hai quyền đóng. Không dùng số từ fixture để mở dịch vụ.
+- [POST tải video](../backend/internal/modules/videos/upload.go) kiểm phiên, thông báo theo phương thức đăng nhập, hạn mức và chỗ trống. [Bộ đọc multipart](../backend/internal/modules/videos/multipart.go) chuẩn hóa NFC, kiểm fingerprint, hash và số byte thực. [Bộ chuyển tiếp](../backend/internal/lib/cloudinary/upload.go) dùng HTTPS trực tiếp và [xác thực phía server](https://cloudinary.com/documentation/authentication_signatures) để kiểm soát pipe, số byte và hủy. Chỉ dựng phần bao multipart trong bộ nhớ. Không nhận URL từ client hay trả URL của tài sản chưa xác minh.
+
+### Bằng chứng trên cloud
+
+GitHub Pro trước CI hiển thị compute 0,04/18 USD, lưu trữ 0/2 GB, chi phí phải trả của Actions 0 USD. [Workflow backend](../.github/workflows/backend.yml) dùng Ubuntu 24.04 x64, Go 1.24.13, không lưu artifact. PostgreSQL 16 trên runner dùng pgvector 0.8.2 và các bảng Auth giả lập tối thiểu. Không có thông tin đăng nhập của nhà cung cấp trong job.
+
+| Bằng chứng | Kết quả và giới hạn |
+|---|---|
+| [Lượt đầu](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52245191449) và [lượt kế](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52245551640) | Gói pgvector 0.6.0 thiếu l2_normalize. Biên dịch 0.8.2 thiếu clang-19. Ghim commit của 0.8.2 và bỏ tạo bitcode LLVM trên runner. [Chạy lại](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52245927322) qua cả hai tệp SQL. |
+| [Lint](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52246197664) và [bản sửa](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52246434810) | Viết lại điều kiện MIME theo cảnh báo QF1001. Bản sửa qua lint, vet, race, SQL và build. |
+| [Bản 44a1203](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52246765863) | Qua lint, vet, race, SQL, build và smoke khi chưa cấu hình DB. Máy chủ TLS thử nghiệm không trả lời, kết thúc sau 20,01 giây. Luồng đọc bị chặn ngắt sau 30,03 giây, goroutine gửi đã thoát trước khi ghi lỗi. Sáu lượt đầu có thời gian log lần lượt khoảng 86, 86, 95, 32, 115 và 120 giây. Không dùng thời gian log thay số phút tính phí trên dashboard. |
+| [SQL hạn mức](../backend/tests/usage.sql) và [SQL video](../backend/tests/upload.sql) | Kiểm quyền, thiếu hoặc hết hạn review, ngưỡng credit, pause riêng, notice cũ, phiên sai, slot, FK, fingerprint, inventory, lỗi lặp không đếm lại, cleanup, retry, ACK thất lạc và thu hồi phiên. Các giao dịch kiểm thử rollback. Nhánh retry đặt cờ resolved bằng fixture, chưa có worker dọn thật. |
+| [Kiểm thử API](../backend/cmd/api/main_test.go), [luồng tệp](../backend/internal/modules/videos/upload_test.go) và [HTTP lưu trữ](../backend/internal/lib/cloudinary/upload_test.go) | Thiếu bearer trả 401. Với RPC và provider mô phỏng, hai thứ tự hợp lệ dừng ở PROCESSING. Thiếu ảnh, cắt thân, part dư, sai digest, lỗi provider và hủy gọi nhánh lỗi. Replay sai không tạo cleanup. Giới hạn phản hồi provider 2 MiB. |
+
+Lượt riêng `52250670923` tại `8983c16` chạy `TestTotalDeadline` với bộ phát hiện race trên backend `f6c134d`. Phiên và RPC được mô phỏng ở nhánh replay, không gửi đến Cloudinary. Cứ 8 giây gửi 65.536 byte, hoàn tất 22 khối trước khi handler trả 504 UPLOAD_TIMEOUT sau 180.003 ms. Toàn bài thử kết thúc sau 184 giây khi bên ghi thoát ở nhịp kế tiếp. Số đo heap trước và sau là 1.004.280 và 1.402.544 byte, chưa đo đỉnh bộ nhớ.
+
+### Đối soát tài khoản sau khi đăng nhập lại
+
+Lúc 14 giờ 28–30 ngày 28/12/2026, giờ Việt Nam. Chỉ ghi số tổng hợp từ dashboard, không ghi định danh tài khoản, khóa hoặc URL tài sản.
+
+| Dịch vụ | Số liệu quan sát |
+|---|---|
+| Cloudinary | Plan Details hiển thị Free, 0 USD, 0,16/25 credit (0,64%). Usage Reports chọn Last 30 days, 0 transformation, 0 KB bandwidth, 161,43 MB storage. Đây là số làm tròn trên giao diện. |
+| Supabase | Free, egress 0,05/5 GB, DB 28/500 MB, 7/50.000 MAU. SQL Editor trên Zexen lúc 07:29:48 UTC xác nhận có session_user_info và get_runtime_policy. Trước migration có 0/4 bảng media, 0 tài khoản Auth, 0 hồ sơ ứng dụng, 0 phiên ứng dụng và 0 lời mời. |
+| Render | Hobby, 631,23/750 giờ Free, 72 MB/5 GB bandwidth, 16/500 phút pipeline. Dự toán tháng 0 USD. |
+| GitHub | Actions hiển thị 0 USD phải trả, compute 0,04/18 USD, storage 0/2 GB. [CI tại f6c134d](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52247159153) đạt cả 22 ca con TestUploadFlow, kiểm TLS 20,02 giây và idle 30,01 giây, hai bộ SQL rollback và build Go 1.24.13. |
+
+Một cặp tệp gốc có 1.195.153 byte. Dự toán riêng lần tải này khoảng 0,0032 credit gồm 0,001195153 cho lưu trữ theo GB thập phân và 0,002 cho hai lần xử lý. Chưa gồm phát, tạo bản dẫn xuất, gửi lại hoặc lưu lượng bên ngoài. Mức ước tính này chưa cấp quyền tải.
+
+### Kiểm chứng với dịch vụ thật
+
+- Đã thử migration 006–007 cùng hai bộ SQL trong một giao dịch trên Supabase Zexen. Sau rollback có 0 bảng media. Áp hai migration và kiểm lại có 4 bảng, cả 4 bật RLS và không cấp quyền đọc, ghi trực tiếp cho anon hay authenticated. Ban đầu cả hai cờ đều đóng.
+- [API usage của Cloudinary](https://cloudinary.com/documentation/admin_api#usage) cập nhật định kỳ. Lượt riêng `52249207977` đọc được Free, 0,17/25 credit, 177.495.689 byte lưu trữ, 0 byte truyền, 0 transformation. Đọc lại lúc 07:41:40 UTC trước khi gửi vẫn cùng số liệu. Cửa sổ 30 ngày được tính từ đầu 28/11 đến trước 28/12 UTC theo ngày cập nhật cuối 27/12. Đã ghi snapshot, dự báo thận trọng 0,18 credit và chỉ cấp 1.326.225 byte cùng hai lần gọi, không cấp quyền phát. Dashboard còn hiển thị 0,16 credit khi kiểm lại. Chưa suy ra mức tiêu hao thực tế từ chênh lệch này.
+- Lượt đầu không đọc được thống kê dạng số nguyên, đã sửa và kiểm lại. Lượt `52249556715` dừng do 403 khi đọc tệp nháp, chưa tạo phiên. Lượt `52249887615` tại `1773b46` của kho riêng dùng quyền chỉ đọc, nhận từng tệp qua liên kết tạm, xác minh hai SHA-256 và build backend `f6c134d` trên runner GitHub. Supabase Auth, PostgREST và Cloudinary là dịch vụ thật. Bản thử không chạy trên Render.
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Phiên và hạn mức | Thiếu token nhận 401 INVALID_TOKEN. Đăng ký qua lời mời nội bộ nhận 201. Trước đối soát, POST nhận 503 DEMO_BUDGET_PAUSED và retryable=false. Sau đối soát, /ready của bản thử nhận 200 với quyền tải mở và phát đóng. |
+| Tệp thật | Gửi ảnh trước video, nhận 202 sau 7.978 ms và có Retry-After. Cloudinary trả MP4 H.264 360 × 640, 3 giây, 1.172.565 byte và JPEG 360 × 640, 22.588 byte. Hai public ID khớp intent và đều có version dương. |
+| Replay và xung đột | Cùng khóa và nội dung nhận lại 202 với cùng kết quả. Đổi một byte nhưng giữ digest nhận 422 INVALID_FILE. Đổi caption nhận 409 IDEMPOTENCY_CONFLICT. Sau cả ba lần kiểm lại chỉ có một request, một attempt, hai lần gọi và 0 job dọn tài sản hợp lệ. |
+| Đối soát DB | Cùng chủ và đúng cặp request–video, cả hai ở PROCESSING. Không có URL trên video. Ledger và attempt cùng ghi 1.196.295 byte, gồm 1.195.153 byte tệp và 1.142 byte phần bao multipart. Không cộng lại khi replay. |
+
+### Đóng thử nghiệm và bàn giao
+
+Đã đóng hai quyền bằng RPC. /ready của Render cũ đổi từ 200 sang 503 vì chỉ nhận version unreviewed, ngay cả khi review UUID đã đóng. Đã lưu phiên bản, thời điểm và cờ của review đã kết thúc trong `provider_snapshot.closed_poc_review`, đưa nhóm chính sách thử về NULL trong giao dịch có khóa, giữ nguyên số đo và ledger. [Render ready](https://zexen.onrender.com/api/v1/ready) trả lại ready với version unreviewed, cả hai cờ false và TTL 60 giây. Trước khi ghi review mới cần dùng bản backend hiểu UUID. Không tự triển khai.
+
+Đã thu hồi phiên ứng dụng của tài khoản email tổng hợp, kiểm lại 0 phiên ứng dụng đang mở, số dư cấp cho lần thử còn 0 byte và 0 lần gọi. Giữ chủ thử và hai tài sản để xác minh tiếp. Đã gỡ 9 Actions Secrets tạm và bản nháp riêng chứa bản sao hai tệp. API và giao diện GitHub xác nhận 0 secret trong kho riêng, chi phí Actions phải trả 0 USD tại lần kiểm sau upload. Dùng khóa dịch vụ sẵn có, không tạo khóa mới.
+
+### Giới hạn bằng chứng
+
+- Lỗi provider, đứt luồng và cleanup đã thử qua mô phỏng HTTP và fixture SQL rollback. Không cố tạo lỗi Cloudinary thật ngoài cặp tệp được cấp phép. Chưa đo deadline qua proxy Render. `spent_bytes` đếm payload mà HTTP transport đọc, chưa chứng minh phía nhận đã nhận đủ khi mất kết nối.
+- Không sửa giao diện hay APK. Giữ nguyên PROCESSING cho Ngày 9. Chưa có bằng chứng server validator, Range, playback, publish, worker dọn thật hoặc đối soát sau crash. T03/G04 còn mở.

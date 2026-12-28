@@ -12,7 +12,7 @@ import (
 )
 
 type Policy struct {
-	Version  string `json:"version" validate:"eq=unreviewed"`
+	Version  string `json:"version" validate:"eq=unreviewed|uuid4"`
 	Upload   *bool  `json:"upload_allowed" validate:"required"`
 	Playback *bool  `json:"playback_allowed" validate:"required"`
 	Lease    int    `json:"lease_ttl_seconds" validate:"eq=60"`
@@ -46,7 +46,7 @@ func ReadPolicy(ctx context.Context, cfg config.Config) (Policy, bool) {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	var policy Policy
 	if closeErr := resp.Body.Close(); err != nil || closeErr != nil || len(body) > limit || middleware.Decode(body, &policy) != 0 ||
-		*policy.Upload || *policy.Playback || ctx.Err() != nil {
+		(policy.Version == "unreviewed" && (*policy.Upload || *policy.Playback)) || ctx.Err() != nil {
 		return Policy{}, false
 	}
 	return policy, true

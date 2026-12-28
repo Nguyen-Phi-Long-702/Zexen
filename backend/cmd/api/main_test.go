@@ -69,6 +69,12 @@ func TestProbes(t *testing.T) {
 		}
 	}
 	cfg := config.Config{URL: db.URL, Key: key}
+	upload := httptest.NewRequest("POST", "/api/v1/videos/upload", nil)
+	denied := httptest.NewRecorder()
+	server(cfg).Handler.ServeHTTP(denied, upload)
+	if denied.Code != 401 || !strings.Contains(denied.Body.String(), "INVALID_TOKEN") {
+		t.Fatal("anonymous upload")
+	}
 	probe(cfg, "health", 200, `{"status":"ok"}`)
 	probe(cfg, "feed", 404, "NOT_FOUND")
 	probe(cfg, "ready?x=a", 422, "VALIDATION_ERROR")
@@ -80,12 +86,19 @@ func TestProbes(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatal("expected exactly one RPC")
 	}
+	review := strings.ReplaceAll(strings.Replace(policy, "unreviewed", "24a7162f-1720-4726-a5f4-d58519d1e434", 1), "false", "true")
+	reviewed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, review)
+	}))
+	defer reviewed.Close()
+	probe(config.Config{URL: reviewed.URL, Key: key}, "ready", 200, review)
 	for _, tc := range []struct {
 		status int
 		body   string
 	}{
 		{401, diagnostic}, {500, policy}, {302, ""}, {200, `{"error":"private-sql"}`},
 		{200, "{}"}, {200, "{"}, {200, policy + "{}"}, {200, strings.Replace(policy, "false", "true", 1)},
+		{200, strings.Replace(policy, "unreviewed", "invalid", 1)},
 		{200, policy + strings.Repeat(" ", (2<<20)+1-len(policy))},
 	} {
 		bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

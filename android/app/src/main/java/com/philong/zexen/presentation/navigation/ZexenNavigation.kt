@@ -49,6 +49,7 @@ fun ZexenNavigation(email: EmailViewModel) {
         Connection(email, startup)
         return
     }
+    val form by email.state.collectAsState()
     val account by email.sessions.signedIn.collectAsState()
     val controller = rememberNavController()
     LaunchedEffect(account?.owner) {
@@ -77,7 +78,12 @@ fun ZexenNavigation(email: EmailViewModel) {
             }
         }
         composable<Login> {
-            key(account?.owner) { EmailScreen(email) { controller.popBackStack() } }
+            if (form.pending && account == null) {
+                BackHandler { email.clear() }
+                SessionMessage("Đã thoát Zexen", form.error.orEmpty(), false, "Về đăng nhập", email::clear)
+            } else {
+                key(account?.owner) { EmailScreen(email) { controller.popBackStack() } }
+            }
         }
     }
 }
@@ -93,6 +99,16 @@ private fun Connection(email: EmailViewModel, status: Int?) {
         429 -> "Chờ một chút" to "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau."
         else -> "Chưa thể kết nối" to "Dịch vụ chưa sẵn sàng. Vui lòng thử lại sau."
     }
+    SessionMessage(title, detail, loading, if (loading) "Hủy" else "Thử lại",
+        if (loading) email::cancel else email::connect,
+        if (!loading && email.sessions.hasCredential) email::logout else null)
+}
+
+@Composable
+private fun SessionMessage(
+    title: String, detail: String, loading: Boolean, label: String,
+    action: () -> Unit, logout: (() -> Unit)? = null
+) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(32.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
@@ -106,10 +122,10 @@ private fun Connection(email: EmailViewModel, status: Int?) {
         Text(detail, fontSize = 15.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(
-            { if (loading) email.cancel() else email.connect() },
+            action,
             Modifier.heightIn(min = 48.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0071E3), contentColor = Color.White)
-        ) { Text(if (loading) "Hủy" else "Thử lại", fontSize = 15.sp) }
-        if (!loading && email.sessions.hasCredential) TextButton({ email.logout() }) { Text("Đăng xuất trên máy này") }
+        ) { Text(label, fontSize = 15.sp) }
+        if (logout != null) TextButton(logout) { Text("Đăng xuất trên máy này") }
     }
 }

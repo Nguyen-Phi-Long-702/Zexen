@@ -37,6 +37,7 @@ data class EmailState(
     val needsNotice: Boolean = false,
     val googleName: String? = null,
     val googleSignedIn: Boolean = false,
+    val pending: Boolean = false,
     val signedIn: String? = null
 )
 
@@ -79,7 +80,7 @@ class EmailViewModel @Inject constructor(
         viewModelScope.launch {
             val outcome = sessions.logout(stamp)
             if (sessions.generation != stamp + 1 || current.value.busy) return@launch
-            current.value = EmailState(error = when (outcome) {
+            current.value = EmailState(pending = outcome == Logout.Pending, error = when (outcome) {
                 Logout.Confirmed -> "Đã đăng xuất trên máy này và máy chủ."
                 Logout.Pending -> "Phiên Zexen đã kết thúc. Dịch vụ đăng nhập chưa xác nhận thu hồi phiên bên họ."
                 Logout.Offline -> "Đã đăng xuất trên máy này. Không có kết nối để xác nhận với máy chủ."

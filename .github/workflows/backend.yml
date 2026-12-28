@@ -47,7 +47,7 @@ jobs:
           skip-cache: true
       - run: go vet ./...
       - run: go test -v -race ./...
-      - name: Kiểm tra giao dịch tải video trên PostgreSQL biệt lập
+      - name: Kiểm tra hạn mức, tải video và vector trên PostgreSQL biệt lập
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y postgresql-server-dev-16
@@ -66,7 +66,7 @@ jobs:
           create table auth.sessions(id uuid primary key, user_id uuid);
           create table auth.identities(user_id uuid, provider text, provider_id text);
           SQL
-          for sql in migrations/*.sql tests/usage.sql tests/upload.sql; do
+          for sql in migrations/*.sql tests/usage.sql tests/upload.sql tests/lexical.sql; do
             echo "$sql"
             sudo -u postgres psql -X -v ON_ERROR_STOP=1 < "$sql"
           done

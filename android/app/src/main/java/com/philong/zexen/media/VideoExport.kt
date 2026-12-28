@@ -102,8 +102,9 @@ private suspend fun transcode(
     val decoder = DefaultDecoderFactory.Builder(context)
         .setMediaCodecSelector { mime, secure, tunneling ->
             // Goldfish có thể bỏ khung hình đầu ngay cả khi thời lượng xuất vẫn đúng.
-            MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
-                .sortedBy { it.name == "OMX.android.goldfish.h264.decoder" }
+            val codecs = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+            if (MimeTypes.isVideo(mime)) codecs.sortedBy { it.name.startsWith("OMX.android.goldfish.") }
+            else codecs
         }.build()
     val loader = DefaultAssetLoaderFactory(
         context, decoder, Clock.DEFAULT, null, DataSourceBitmapLoader.Builder(context).build()

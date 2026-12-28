@@ -7,7 +7,7 @@ import com.philong.zexen.di.NetworkModule
 import java.io.File
 import java.time.Instant
 import java.util.UUID
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -19,7 +19,9 @@ class RestoreTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".sandbox"))
         val store = KeystoreStore(context)
-        val seed = InstrumentationRegistry.getArguments().getString("phase") == "seed"
+        val phase = InstrumentationRegistry.getArguments().getString("phase")
+        org.junit.Assume.assumeTrue(phase == "seed" || phase == "restore")
+        val seed = phase == "seed"
         val original = if (seed) null else store.load()
         val id = original?.user ?: UUID.randomUUID().toString()
         val sid = original?.session ?: UUID.randomUUID().toString()
@@ -29,6 +31,7 @@ class RestoreTest {
         val client = NetworkModule.client().newBuilder().addInterceptor { chain ->
             val request = chain.request()
             val route = request.url.pathSegments.last()
+            if (route == "logout") throw java.net.SocketTimeoutException()
             check(route == if (seed) "login" else "refresh")
             val payload = """{"user":{"id":"$id","username":"abc","display_name":"A","avatar_url":null},
                 "session":{"access_token":"$access","refresh_token":"$refresh","session_id":"$sid",
@@ -55,6 +58,34 @@ class RestoreTest {
             assertTrue(cold.restore())
             assertNull(cold.signedIn.value)
             assertFalse(file.exists())
+
+            val owner = requireNotNull(manager.signedIn.value).owner
+            val generation = manager.nextMedia(owner)
+            val draft = File(context.cacheDir, "export-" + UUID.randomUUID())
+            val picked = File(context.cacheDir, "library-" + UUID.randomUUID())
+            try {
+                check(picked.createNewFile())
+                check(draft.mkdir())
+                var applied = false
+                val export = launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        picked.copyTo(File(draft, "source"))
+                        awaitCancellation()
+                    } finally {
+                        manager.applyIfCurrent(owner) { applied = true }
+                        draft.deleteRecursively()
+                    }
+                }
+                manager.track(owner, export)
+                assertEquals(Logout.Unknown, manager.logout(owner.generation))
+                assertTrue(export.isCancelled && export.isCompleted)
+                assertTrue(generation != manager.mediaGeneration)
+                assertTrue(picked.exists())
+                assertFalse(draft.exists() || applied)
+            } finally {
+                draft.deleteRecursively()
+                picked.delete()
+            }
         }
     }
 }

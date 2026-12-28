@@ -6,9 +6,14 @@ import android.net.Uri
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.effect.Presentation
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultAssetLoaderFactory
+import androidx.media3.transformer.DefaultDecoderFactory
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
@@ -94,8 +99,18 @@ private suspend fun transcode(
         .setEffects(Effects(emptyList(), listOf(scale))).build()
     val encoder = DefaultEncoderFactory.Builder(context)
         .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(2_000_000).build()).build()
+    val decoder = DefaultDecoderFactory.Builder(context)
+        .setMediaCodecSelector { mime, secure, tunneling ->
+            // Goldfish có thể bỏ khung hình đầu ngay cả khi thời lượng xuất vẫn đúng.
+            MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+                .sortedBy { it.name == "OMX.android.goldfish.h264.decoder" }
+        }.build()
+    val loader = DefaultAssetLoaderFactory(
+        context, decoder, Clock.DEFAULT, null, DataSourceBitmapLoader.Builder(context).build()
+    )
     val transformer = Transformer.Builder(context)
         .setLooper(Looper.getMainLooper())
+        .setAssetLoaderFactory(loader)
         .setEncoderFactory(encoder)
         .setVideoMimeType(MimeTypes.VIDEO_H264)
         .setAudioMimeType(MimeTypes.AUDIO_AAC)

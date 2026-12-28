@@ -288,6 +288,36 @@ begin
                     if jsonb_array_length(batch->'items')<>200 or batch#>>'{items,0,id}' is distinct from top_id::text
                         then raise exception 'latest 200 or tie'; end if;
                 end loop;
+                declare
+                    contract text:='lexical-fnv1a-v1-768';
+                    vec extensions.vector(768):=(array[1]||array_fill(0,array[767]))::extensions.vector;
+                    ids uuid[];
+                begin
+                    select array_agg(id order by id) into ids from public.videos where user_id=u;
+                    update public.videos set embedding=vec,embedding_contract=contract,embedding_status='READY'
+                        where id=any(ids[1:6]);
+                    insert into public.likes(user_id,video_id) select other,unnest(ids[1:4]);
+                    perform public.compute_user_profile(other,contract);
+                    if exists(select from public.user_profiles where user_id=other and embedding is not null)
+                        then raise exception 'four positives'; end if;
+                    insert into public.likes(user_id,video_id) values(other,ids[5]);
+                    insert into public.watch_events(user_id,video_id,event_id,event_type,watch_duration_ms,video_duration_ms)
+                        select other,ids[5],gen_random_uuid(),'watch',3000,3000 from generate_series(1,2);
+                    delete from public.likes where user_id=other and video_id=ids[5];
+                    perform public.prepare_profile(other,other_session,gen_random_uuid());
+                    if not exists(select from public.user_profiles p join public.users a on a.id=p.user_id
+                        where p.user_id=other and p.source_version=a.input_version and not p.profile_dirty
+                        and extensions.vector_norm(p.embedding)>0.999)
+                        then raise exception 'five distinct with retained watch'; end if;
+                    insert into public.likes(user_id,video_id) values(other,ids[6]);
+                    update public.videos set embedding=(array[-1]||array_fill(0,array[767]))::extensions.vector
+                        where id=any(ids[1:3]);
+                    perform public.compute_user_profile(other,contract);
+                    if exists(select from public.user_profiles where user_id=other and embedding is not null)
+                        then raise exception 'zero mean'; end if;
+                    raise exception sqlstate 'ZX019';
+                exception when sqlstate 'ZX019' then null;
+                end;
                 if public.read_feed(other,other_session,empty_key,null,0,1,'popular',false)->>'empty_reason'
                     is distinct from 'ALL_SEEN' then raise exception 'unstable empty'; end if;
                 first_page:=public.read_feed(other,other_session,first_key,null,0,1,'popular',false);

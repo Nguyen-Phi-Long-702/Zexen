@@ -76,6 +76,8 @@ try:
             "claim_cleanup": [],
             "read_feed": ["actor","session","creation","feed","offset","limit","mode","replay"],
             "record_events": ["actor","session","events"],
+            "compute_user_profile": ["actor","contract"],
+            "prepare_profile": ["actor","session","creation"],
             "claim_embedding": [],
             "finish_embedding": ["id","token","contract","vector"],
             "read_videos": ["actor","session","owner","video","filter","limit","before","last"],

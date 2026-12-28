@@ -1,7 +1,9 @@
 package videos
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -46,6 +48,16 @@ func Feed(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
 			}
 			args["p_creation"], args["p_replay"] = nil, nil
 			args["p_feed"], args["p_offset"] = pos.Feed.SessionID, pos.Feed.Offset
+		}
+		if page.Cursor == "" && page.Mode == "hybrid" {
+			ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+			var ready bool
+			params := map[string]string{"p_actor": p.UserID, "p_session": p.SessionID, "p_creation": page.CreationID}
+			failure := supabase.Admin(ctx, cfg, "POST", "/rest/v1/rpc/prepare_profile", params, &ready)
+			cancel()
+			if failure != nil {
+				slog.Warn("profile unavailable", "code", "PROFILE_FALLBACK")
+			}
 		}
 		var res struct {
 			feedPage

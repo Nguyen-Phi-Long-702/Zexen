@@ -69,6 +69,12 @@ func TestProbes(t *testing.T) {
 		}
 	}
 	cfg := config.Config{URL: db.URL, Key: key}
+	upload := httptest.NewRequest("POST", "/api/v1/videos/upload", nil)
+	denied := httptest.NewRecorder()
+	server(cfg).Handler.ServeHTTP(denied, upload)
+	if denied.Code != 401 || !strings.Contains(denied.Body.String(), "INVALID_TOKEN") {
+		t.Fatal("anonymous upload")
+	}
 	probe(cfg, "health", 200, `{"status":"ok"}`)
 	probe(cfg, "feed", 404, "NOT_FOUND")
 	probe(cfg, "ready?x=a", 422, "VALIDATION_ERROR")

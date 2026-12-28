@@ -43,5 +43,6 @@ func WriteCode(w http.ResponseWriter, status int, code string, details any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(struct {
 		Error problem `json:"error"`
-	}{problem{code, http.StatusText(status), hex.EncodeToString(id[:]), status == 429 || status == 503, details}})
+	}{problem{code, http.StatusText(status), hex.EncodeToString(id[:]),
+		status == 429 || (status == 503 && code != "UPLOAD_BUDGET_PAUSED" && code != "DEMO_BUDGET_PAUSED"), details}})
 }

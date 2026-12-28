@@ -93,9 +93,13 @@ jobs:
           df -h "$HOME"
           sudo chown "$USER" /dev/kvm
           sdkmanager 'system-images;android-35;default;x86_64' 'emulator'
-          echo no | avdmanager create avd -n isolated -k 'system-images;android-35;default;x86_64'
-          export ANDROID_AVD_HOME="$HOME/.android/avd"
-          "$ANDROID_HOME/emulator/emulator" -list-avds
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n isolated -k 'system-images;android-35;default;x86_64' -p "$ANDROID_AVD_HOME/isolated.avd" -d pixel_4
+          test -s "$ANDROID_AVD_HOME/isolated.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/isolated.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/isolated.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx isolated
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -accel-check
           "$ANDROID_HOME/emulator/emulator" -avd isolated -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -memory 2048 -cores 2 -partition-size 2048 > "$RUNNER_TEMP/avd.log" 2>&1 &

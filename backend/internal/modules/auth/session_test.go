@@ -149,11 +149,12 @@ func (f *fixture) serveSession(t *testing.T, w http.ResponseWriter, r *http.Requ
 			r.Method != "POST" || r.URL.RawQuery != "scope=local" {
 			t.Error("unsafe sign-out")
 		}
-		if mode == "pending" {
+		switch mode {
+		case "pending":
 			fail(503)
-		} else if mode == "ambiguous" {
+		case "ambiguous":
 			fail(200)
-		} else {
+		default:
 			w.WriteHeader(204)
 		}
 	case "/rest/v1/rpc/session_user_info":
@@ -185,7 +186,8 @@ func TestRefresh(t *testing.T) {
 				for range 2 {
 					go func() { results <- send(h, refreshBody).Code }()
 				}
-				if <-results != 200 || <-results != 200 || f.exchanges.Load() != 2 {
+				first, second := <-results, <-results
+				if first != 200 || second != 200 || f.exchanges.Load() != 2 {
 					t.Fatal("provider reuse")
 				}
 			}

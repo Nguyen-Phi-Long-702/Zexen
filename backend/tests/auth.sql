@@ -33,7 +33,8 @@ begin
             'public.open_app_session(uuid,uuid,text,text,text,text)',
             'public.admit_user(uuid,uuid,text,text,text,text,text,text,timestamptz,text,text)']::regprocedure[] loop
             if has_function_privilege(client, f, 'EXECUTE') <> (client = 'service_role')
-               or (select prosecdef from pg_proc where oid = f) then
+               or (select prosecdef from pg_proc where oid = f) <>
+                  (f = 'public.get_runtime_policy()'::regprocedure and to_regclass('public.operational_usage_daily') is not null) then
                 raise exception 'function privileges: % %', client, f;
             end if;
         end loop;

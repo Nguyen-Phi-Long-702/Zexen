@@ -124,8 +124,10 @@ begin
         if public.get_upload_status(other,other_session,k) is not null then raise exception 'other owner'; end if;
         insert into public.upload_requests(user_id,request_id,kind,expected_avatar_version,metadata_hash,
             primary_bytes,primary_sha256,state,attempt_no,attempt_token,attempt_assets)
-            values(u,avatar,'AVATAR',0,repeat('a',64),10,repeat('b',64),'SUCCEEDED',1,gen_random_uuid(),
-                '[{"avatar":{"public_id":"fixture"}}]');
+            values(u,avatar,'AVATAR',0,repeat('a',64),10,repeat('b',64),'SUCCEEDED',1,avatar,
+                jsonb_build_array(jsonb_build_object('token',avatar,'provider','cloudinary','usage_day',current_date,
+                    'spent_bytes',10,'reserved_bytes',10,'resolved',true,
+                    'avatar',jsonb_build_object('resource_type','image','public_id','fixture'))));
         update public.users set avatar_url='https://example.invalid/a.jpg',avatar_public_id='fixture',avatar_version=1 where id=u;
         result := public.get_upload_status(u,s,avatar);
         if result->'resource'->>'kind' is distinct from 'AVATAR' or result->'resource'->>'id'<>u::text

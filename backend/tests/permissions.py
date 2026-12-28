@@ -1,0 +1,78 @@
+"""Exercise the runner's isolated PostgREST with temporary roles and signing key."""
+import base64
+import hmac
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+db, binary = sys.argv[1:]
+assert db in ("fresh", "upgrade")
+secret = secrets.token_hex(32)
+
+
+def encode(value):
+    return base64.urlsafe_b64encode(value).rstrip(b"=")
+
+
+def jwt(role):
+    claims = {"role": role, "sub": str(uuid.uuid4()), "exp": int(time.time()) + 120}
+    payload = encode(b'{"alg":"HS256","typ":"JWT"}') + b"." + encode(json.dumps(claims).encode())
+    return (payload + b"." + encode(hmac.digest(secret.encode(), payload, "sha256"))).decode()
+
+
+def request(path, token, data=None, method=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    req = urllib.request.Request("http://127.0.0.1:3000/" + path, data, headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=3) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def sql(query):
+    return subprocess.check_output(["sudo", "-u", "postgres", "psql", "-XAt", db, "-c", query], text=True).splitlines()
+
+
+env = dict(os.environ, PGRST_DB_URI="postgresql:///" + db + "?host=/var/run/postgresql",
+           PGRST_DB_ANON_ROLE="anon", PGRST_JWT_SECRET=secret, PGRST_SERVER_HOST="127.0.0.1",
+           PGRST_DB_SCHEMAS="public", PGRST_LOG_LEVEL="error")
+server = subprocess.Popen([binary], env=env)
+try:
+    for _ in range(60):
+        try:
+            status, body = request("rpc/get_runtime_policy", jwt("service_role"), b"{}")
+            if status == 200:
+                assert json.loads(body)["upload_allowed"] is False
+                break
+        except urllib.error.URLError:
+            pass
+        time.sleep(0.25)
+    else:
+        raise RuntimeError("service control failed")
+    tables = sql("select tablename from pg_tables where schemaname='public'")
+    assert len(tables) == 21
+    for role, token, expected in [("anonymous", None, 401), ("anon", jwt("anon"), 401),
+                                  ("authenticated", jwt("authenticated"), 403)]:
+        checks = [(table + "?limit=1", None, "GET") for table in tables]
+        checks += [("users", b'{"role":"admin"}', "PATCH"), ("videos", b'{"view_count":700}', "PATCH"),
+                   ("rpc/get_runtime_policy", b"{}", "POST"),
+                   ("rpc/create_auth_challenge", json.dumps({"p_nonce_hash": "f"*64}).encode(), "POST")]
+        for path, data, method in checks:
+            status, body = request(path, token, data, method)
+            assert status == expected and json.loads(body)["code"] == "42501", (role, method, path, status)
+        print(db, role, len(checks), "denied with SQLSTATE 42501", expected)
+    assert sql("""select not exists(select from users where role='admin')
+        and not exists(select from videos where view_count=700)
+        and not exists(select from app_auth_challenges where nonce_hash=repeat('f',64))""") == ["t"]
+finally:
+    server.terminate()
+    server.wait(timeout=5)

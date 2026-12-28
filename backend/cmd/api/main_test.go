@@ -60,7 +60,11 @@ func TestProbes(t *testing.T) {
 		w := httptest.NewRecorder()
 		server(cfg).Handler.ServeHTTP(w, r)
 		body := w.Body.String()
-		if w.Code != status || w.Header().Get("Cache-Control") != "no-store" ||
+		cache := "no-store"
+		if strings.HasPrefix(path, "uploads/") {
+			cache = "private, no-store"
+		}
+		if w.Code != status || w.Header().Get("Cache-Control") != cache ||
 			!strings.Contains(body, want) || strings.Contains(body, key) || strings.Contains(body, diagnostic) {
 			t.Fatalf("%s: expected %d and safe envelope, got %d", path, status, w.Code)
 		}
@@ -72,7 +76,7 @@ func TestProbes(t *testing.T) {
 	upload := httptest.NewRequest("POST", "/api/v1/videos/upload", nil)
 	denied := httptest.NewRecorder()
 	server(cfg).Handler.ServeHTTP(denied, upload)
-	if denied.Code != 401 || !strings.Contains(denied.Body.String(), "INVALID_TOKEN") {
+	if denied.Code != 401 || denied.Header().Get("Cache-Control") != "private, no-store" || !strings.Contains(denied.Body.String(), "INVALID_TOKEN") {
 		t.Fatal("anonymous upload")
 	}
 	probe(cfg, "health", 200, `{"status":"ok"}`)

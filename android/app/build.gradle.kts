@@ -21,6 +21,13 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    sourceSets {
+        getByName("release").java.srcDir("src/live/java")
+        getByName("debug").java.srcDir(
+            if (providers.gradleProperty("isolatedHttp").isPresent) "src/sandbox/java" else "src/live/java"
+        )
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".sandbox"

@@ -24,8 +24,6 @@ private class Attempt(val sent: AtomicBoolean = AtomicBoolean())
 @Module
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
-    @Provides
-    @Singleton
     fun client(): OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)

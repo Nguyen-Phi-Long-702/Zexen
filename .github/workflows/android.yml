@@ -75,7 +75,7 @@ jobs:
       - name: Tạo APK kiểm thử biệt lập
         if: github.ref == 'refs/heads/feat/android-session'
         run: |
-          ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+          ./gradlew --no-daemon -PisolatedHttp assembleDebug assembleDebugAndroidTest
           git diff --exit-code -- app/gradle.lockfile
           test "$(apkanalyzer manifest application-id app/build/outputs/apk/debug/app-debug.apk)" = com.philong.zexen.sandbox
           sha256sum app/build/outputs/apk/debug/app-debug.apk
@@ -91,8 +91,14 @@ jobs:
           timeout 180 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
           adb install app/build/outputs/apk/debug/app-debug.apk
           adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          adb shell am instrument -w com.philong.zexen.sandbox.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/results"
-          grep -E '^OK \([1-9][0-9]* tests?\)' "$RUNNER_TEMP/results"
+          run_suite() {
+            adb shell am instrument -w "$@" com.philong.zexen.sandbox.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/results"
+            grep -E '^OK \([1-9][0-9]* tests?\)' "$RUNNER_TEMP/results"
+          }
+          run_suite -e notClass com.philong.zexen.RestoreTest
+          run_suite -e class com.philong.zexen.RestoreTest -e phase seed
+          adb shell am force-stop com.philong.zexen.sandbox
+          run_suite -e class com.philong.zexen.RestoreTest -e phase restore
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: github.ref == 'refs/heads/feat/android-session'
         with:

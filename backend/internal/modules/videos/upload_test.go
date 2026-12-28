@@ -229,3 +229,50 @@ func TestUploadBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestUploadIdle(t *testing.T) {
+	var joined, cleaned atomic.Bool
+	db := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.TrimPrefix(r.URL.Path, "/rest/v1/rpc/") {
+		case "upload_access":
+			_, _ = io.WriteString(w, `{"code":"OK"}`)
+		case "reserve_upload":
+			_, _ = fmt.Fprintf(w, `{"code":"OK","token":"%s"}`, key)
+		case "fail_upload":
+			cleaned.Store(joined.Load())
+			_, _ = io.WriteString(w, `{"code":"OK"}`)
+		default:
+			t.Error("unexpected commit")
+		}
+	}))
+	defer db.Close()
+	a := attempt{key: key, cfg: config.Config{URL: db.URL, Key: "test", CloudName: "test", CloudKey: "test", CloudSecret: "test"}}
+	a.send = func(ctx context.Context, _ config.Config, _, _ string, _ int64, src io.Reader, _ func()) (cloudinary.Asset, int64, error) {
+		defer joined.Store(true)
+		n, err := io.Copy(io.Discard, src)
+		return cloudinary.Asset{}, n, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	r := fixture(t, "caption hashtags video thumbnail").WithContext(ctx)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, writer := io.Pipe()
+	defer func() { _ = writer.Close() }()
+	r.Body = reader
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := writer.Write(raw[:bytes.Index(raw, []byte(video))+len(video)])
+		wrote <- err
+	}()
+	start := time.Now()
+	_, failure := a.run(recorder{httptest.NewRecorder()}, r)
+	elapsed := time.Since(start)
+	_ = reader.Close()
+	if err := <-wrote; err != nil || failure != timeoutFailure || !cleaned.Load() ||
+		elapsed < 29*time.Second || elapsed > 38*time.Second {
+		t.Fatalf("idle %s failure %v cleanup %t", elapsed, failure, cleaned.Load())
+	}
+}

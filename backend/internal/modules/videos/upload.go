@@ -240,10 +240,10 @@ func (a *attempt) run(w http.ResponseWriter, r *http.Request) (reply, *problem) 
 	timer := time.AfterFunc(30*time.Second, func() { cancel(context.DeadlineExceeded) })
 	a.progress = func() { timer.Reset(30 * time.Second) }
 	defer timer.Stop()
-	a.interrupt = func() {
+	a.interrupt = sync.OnceFunc(func() {
 		_ = ctrl.SetReadDeadline(time.Now())
 		_ = r.Body.Close()
-	}
+	})
 	r.Body = http.MaxBytesReader(w, incoming{r.Body, a.progress}, maxBody)
 	stopped := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {

@@ -25,7 +25,12 @@ jobs:
             if [[ "$route" == health ]]; then
               jq -e '. == {"status":"ok"}' body
             else
-              jq -e '. == {"status":"ready","runtime_policy":{"version":"unreviewed","upload_allowed":false,"playback_allowed":false,"lease_ttl_seconds":60}}' body
+              jq -e '
+                .runtime_policy.version as $version |
+                ($version == "unreviewed" or
+                  ($version | test("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\z"))) and
+                . == {"status":"ready","runtime_policy":{"version":$version,"upload_allowed":false,"playback_allowed":false,"lease_ttl_seconds":60}}
+              ' body
             fi
           done
       - name: Đối chiếu giới hạn header với parser Go

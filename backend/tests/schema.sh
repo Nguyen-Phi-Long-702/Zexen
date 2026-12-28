@@ -12,7 +12,7 @@ for db in fresh upgrade; do
     dbsql <<'SQL'
 create schema extensions;
 create schema auth;
-create table auth.users(id uuid primary key, email text, created_at timestamptz, updated_at timestamptz);
+create table auth.users(id uuid primary key, email text, encrypted_password text, created_at timestamptz, updated_at timestamptz);
 create table auth.sessions(id uuid primary key, user_id uuid, created_at timestamptz, updated_at timestamptz);
 create table auth.identities(id uuid, user_id uuid, provider text, provider_id text, identity_data jsonb,
     created_at timestamptz, updated_at timestamptz);

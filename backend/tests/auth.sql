@@ -34,7 +34,8 @@ begin
             'public.admit_user(uuid,uuid,text,text,text,text,text,text,timestamptz,text,text)']::regprocedure[] loop
             if has_function_privilege(client, f, 'EXECUTE') <> (client = 'service_role')
                or (select prosecdef from pg_proc where oid = f) <>
-                  (f = 'public.get_runtime_policy()'::regprocedure and to_regclass('public.operational_usage_daily') is not null) then
+                  (f in ('public.get_runtime_policy()'::regprocedure,
+                         'public.open_app_session(uuid,uuid,text,text,text,text)'::regprocedure)) then
                 raise exception 'function privileges: % %', client, f;
             end if;
         end loop;
@@ -61,6 +62,10 @@ declare
     client text;
 begin
     insert into auth.users(id) values (a), (b);
+    insert into auth.identities(id,user_id,provider,provider_id)
+        values(subject_a::uuid,a,'email',a::text),(gen_random_uuid(),b,'google',subject_b);
+    insert into auth.sessions(id,user_id,created_at)
+        values(sid,a,now()),(subject_a::uuid,a,now()),(subject_b::uuid,b,now());
     insert into public.auth_invitations(code_hash, email_normalized, expires_at)
     values (code_a, 'a@example.invalid', now() + interval '1 hour'), (code_b, null, now() + interval '1 hour');
 
@@ -105,7 +110,7 @@ begin
        or exists (select from public.auth_invitations where code_hash=code_b and consumed_at is not null) then
         raise exception 'partial admission';
     end if;
-    perform public.admit_user(b,gen_random_uuid(),'GOOGLE',subject_b,'Fixture_B','B',null,
+    perform public.admit_user(b,subject_b::uuid,'GOOGLE',subject_b,'Fixture_B','B',null,
                               code_b,lease,'v1','v1');
     if (select count(*) from public.user_profiles where user_id in (a,b)) <> 2
        or (select count(*) from public.app_sessions where user_id in (a,b)
@@ -130,7 +135,7 @@ begin
     exception when raise_exception then
         if sqlerrm <> 'NOTICE_ACCEPTANCE_REQUIRED' then raise; end if;
     end;
-    perform public.open_app_session(a,gen_random_uuid(),'EMAIL',subject_a,'v2','v2');
+    perform public.open_app_session(a,subject_a::uuid,'EMAIL',subject_a,'v2','v2');
     if (select notice_version from public.users where id=a) <> 'v2' then
         raise exception 'notice';
     end if;

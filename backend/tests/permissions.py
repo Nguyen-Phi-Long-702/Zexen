@@ -66,6 +66,13 @@ try:
         checks += [("users", b'{"role":"admin"}', "PATCH"), ("videos", b'{"view_count":700}', "PATCH"),
                    ("rpc/get_runtime_policy", b"{}", "POST"),
                    ("rpc/create_auth_challenge", json.dumps({"p_nonce_hash": "f"*64}).encode(), "POST")]
+        for rpc, params in {
+            "refresh_app_session": ["session_id"],
+            "revoke_app_session": ["user_id", "session_id"],
+            "review_auth_binding": ["actor_id", "session_id", "target_id", "approved_at",
+                                    "auth_updated_at", "identity_id", "provider", "verified_subject"],
+        }.items():
+            checks.append(("rpc/" + rpc, json.dumps({"p_" + k: None for k in params}).encode(), "POST"))
         for path, data, method in checks:
             status, body = request(path, token, data, method)
             assert status == expected and json.loads(body)["code"] == "42501", (role, method, path, status)

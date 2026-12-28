@@ -26,9 +26,10 @@ SQL
         fi
         dbsql < tests/grants.sql
     done
-    for sql in tests/{catalog,auth,google,usage,upload,lexical}.sql; do
+    for sql in tests/{catalog,auth,google,sessions,usage,upload,lexical}.sql; do
         echo "$db $sql"
         dbsql < "$sql"
     done
+    python3 tests/session_race.py "$db"
     python3 tests/permissions.py "$db" "$RUNNER_TEMP/postgrest"
 done

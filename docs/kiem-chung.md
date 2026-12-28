@@ -482,3 +482,42 @@ Chốt phạm vi PoC Ngày 8. Bàn giao một video và ảnh bìa đã đối c
 
 - Lỗi provider, đứt luồng và cleanup đã thử qua mô phỏng HTTP và fixture SQL rollback. Không cố tạo lỗi Cloudinary thật ngoài cặp tệp được cấp phép. Chưa đo deadline qua proxy Render. `spent_bytes` đếm payload mà HTTP transport đọc, chưa chứng minh phía nhận đã nhận đủ khi mất kết nối.
 - Không sửa giao diện hay APK. Giữ nguyên PROCESSING cho Ngày 9. Chưa có bằng chứng server validator, Range, playback, publish, worker dọn thật hoặc đối soát sau crash. T03/G04 còn mở.
+
+## Ngày công 9 · Xác minh bản gốc, công bố và phục hồi tải video
+
+**Chưa đủ bằng chứng nghiệm thu T03/G04.** Ngày 28/12/2026, bắt đầu từ `main` sạch tại `19504c8`. [PR nháp #9](https://github.com/Nguyen-Phi-Long-702/Zexen/pull/9) trên nhánh `feat/xac-minh-va-cong-bo-video`. Chưa merge hay triển khai Render. Đã áp migration trên Supabase Zexen. Hai quyền tải và phát đều đóng khi kết thúc.
+
+### Kiểm chứng trên runner
+
+[CI bản aec0d85](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52277221916) đạt trên Ubuntu 24.04 x64, Go 1.24.13. Đã kiểm module, lint, vet, test với race detector, PostgreSQL 16 biệt lập, build và smoke. [Lượt trước](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52275275027) dừng ở typecheck vì dùng hai biến khi lặp qua slices.Chunk. [Bản sửa](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52275555211) đã chạy được bài đo.
+
+| Đầu ra | Kết quả và giới hạn |
+|---|---|
+| [Bản gốc trên CDN](../backend/internal/lib/cloudinary/inspect.go) và [parser MP4](../backend/internal/lib/cloudinary/mp4.go) | TestMP4 và TestInspect đạt với box và HTTP mô phỏng. URL HTTPS dựng từ cloud đã cấu hình, public ID và version của hai tài sản. Không theo redirect. Range đầu tối đa 1 MiB trong 5 giây. Kiểm 200 bỏ Range, 206 sai offset, thiếu header, thiếu byte và redirect. Từ chối moov muộn, box tràn, cắt, thiếu, quá sâu hoặc quá 4.096 box, HDR và màu không xác định. Có ca xoay, không tiếng, AAC và codec không khớp. |
+| [Tải và gửi lại](../backend/internal/modules/videos/upload.go) | Cả 28 ca con TestUploadFlow đạt với RPC và lưu trữ mô phỏng. Hai thứ tự tệp hợp lệ qua bước xác minh. Part lạ trước và sau tệp, hash sai hoặc cắt thân không công bố. Replay sai không gửi lại, không tạo cleanup cho tài sản cũ. TestUploadIdle ngắt sau 30,02 giây. |
+| [Giao dịch công bố](../backend/migrations/008_publish.sql) và [trạng thái](../backend/internal/modules/videos/status.go) | [SQL rollback](../backend/tests/upload.sql) kiểm cùng khóa, xung đột, FAILED đã đối soát nhận attempt mới, không công bố thiếu bằng chứng, PUBLISHED/SUCCEEDED cùng giao dịch, video_count chỉ tăng một lần khi mất ACK. Kiểm VIDEO và AVATAR, thay avatar, khóa không tồn tại, chủ khác và phiên bị thu hồi. Chưa có API tải avatar. |
+| [Dừng trước commit](../backend/internal/modules/videos/recovery_test.go) | TestRestartBeforeCommit đạt trong 1,04 giây. Dừng tiến trình con khi RPC mô phỏng đã nhận kết quả hai tệp, trước khi ghi. Tiến trình mới đọc lại với 0 lần gửi provider. SQL biệt lập kiểm lease hết, hai job theo inventory khi chưa biết version, cập nhật version đến muộn và không tăng số video. Không có lệnh xóa tài sản thật. |
+
+### Giới hạn hai luồng và số đo
+
+[TestConcurrentReplay](../backend/cmd/api/load_test.go) dùng hai chủ khác nhau, mỗi chủ gửi lại 1.172.565 byte video giả và 22.588 byte ảnh giả. JWT thử ký trong bộ nhớ, máy chủ HTTP và xử lý multipart chạy thật trên runner. JWKS, phiên, RPC và trạng thái hoàn tất là fixture. Không gọi Cloudinary. Cả hai POST nhận 200 sau 396,51 và 407,00 ms. Gửi trùng chủ khi đang đọc và thêm chủ thứ ba khi đủ hai luồng đều nhận 429 UPLOAD_BUSY sau 3,42 và 3,17 ms. GET khóa không có nhận 404.
+
+| Chỉ số tại aec0d85 | Đo được |
+|---|---|
+| Health trong cùng tiến trình | Lần đầu 2,88 ms. Khi gửi lại, 12 mẫu có p50 0,508 ms, p95 1,554 ms, không lỗi hoặc timeout. |
+| RSS và bộ nhớ Go | Lớn nhất trong 12 mẫu, đơn vị byte, RSS 52.228.096, HeapAlloc 4.309.256, HeapInuse 5.439.488, StackInuse 786.432. |
+| GC và lập lịch | NumGC 1, PauseTotalNs 438.395 ns, tăng 438.395 ns so với đầu cửa sổ. 23 goroutine trong mẫu, 16 sau khi hai luồng kết thúc. Histogram scheduler tăng 259 mẫu, cận trên p95 là 0,114688 ms. |
+
+Các số trên gồm chi phí race detector và máy khách thử trong cùng tiến trình. Không suy ra đỉnh RSS Render, thời gian DB/provider, chi phí tải thật hay khả năng chạy đồng thời với feed và lexical.
+
+### Dịch vụ thật và Pixel 4
+
+- Trước thử nghiệm, GitHub Pro báo Actions 0 USD phải trả, compute 0,10/18 USD, lưu trữ 0/2 GB. Supabase Free báo 28/500 MB DB, egress 0,05/5 GB, 8/50.000 MAU. Cloudinary Free báo 0,16/25 credit, 161,43 MB lưu trữ, 0 KB băng thông và 0 transformation trong 30 ngày. Số làm tròn trước thử không xác định chi phí thực tế của lượt phát.
+- Trước migration, Supabase có đúng một request PROCESSING đã hết lease, 0 phiên ứng dụng còn mở và hai cờ false. Đối chiếu nguyên văn migration với commit `11dd0f2` sau [CI](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52274871484). Sau áp, complete_upload và get_upload_status đều cho service_role thực thi, từ chối anon và authenticated. Giữ nguyên cặp tài sản cũ, không công bố bằng token đã hết hạn.
+- Đối chiếu public ID và version của video và JPEG trong Media Library với inventory của hai SHA-256 từ Ngày 7. Video H.264 360 × 640 dài 3 giây, ảnh 360 × 640. Metadata đã lưu có trường codec âm thanh rỗng. Bản sửa chấp nhận trường rỗng khi MP4 không có track âm thanh và từ chối nếu thực sự có track.
+- Chỉ mở phát trong hai lượt thử. Dùng snapshot lúc 07:41:40 UTC còn hiệu lực, 0,17 credit theo API, dự báo thận trọng 0,25 credit. Giữ 0 byte và 0 lần gọi tải thêm. Trước thử, ledger ghi 1.196.295 byte và 2 đơn vị xử lý. Sau thử đã đọc lại get_runtime_policy trên Supabase, upload_allowed=false, playback_allowed=false, TTL 60 giây.
+- Pixel 4 giả lập API 29, Google Photos qua ADB mở URL MP4 có fl_original theo đúng public ID và version. Lần đầu khởi chạy báo timeout, sau đó thấy [khung hình ở 0:00/0:03](android/cdn-start.png). Lần hai Activity mở trong 1.915 ms. [Khung hình thay đổi](android/cdn-motion.png) và [vòng chờ](android/cdn-buffer.png) xuất hiện khi bảng hướng dẫn toàn màn hình che điều khiển. MediaCodec ghi 640 × 360 xoay 90°. Chưa đo được thời gian tới khung đầu, chưa xác nhận tua tới mốc yêu cầu hoặc phát liên tục. Không thay đổi giao diện Zexen, không kiểm thử player của ứng dụng.
+
+### Phần chờ bàn giao
+
+Chưa chạy job riêng kiểm Range đầu và cuối trên CDN, chưa xác nhận server chấp nhận cặp tệp thật, chưa thử công bố và GET qua phiên thật. Chưa đo hai upload mới qua provider cùng luồng thứ ba, kiểm crash và dọn đúng tài sản thật hay đối soát delta credit sau phát. Cần quyền dùng secret tạm trong kho riêng và xác minh email Cloudinary cho thao tác cần khóa. Chưa tạo secret tạm. Giữ nguyên inventory để đối soát. Không dùng số đo replay thay chi phí thực cho dự báo Ngày 10–11.

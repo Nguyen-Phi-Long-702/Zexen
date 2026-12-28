@@ -102,7 +102,7 @@ func Challenge(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc 
 			apperror.Write(w, 503)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"challenge_id": id, "nonce": nonce, "expires_in": 600})
+		_ = json.NewEncoder(w).Encode(ChallengeResponse{id, nonce, 600})
 	}
 }
 
@@ -237,5 +237,5 @@ func exchangeGoogle(ctx context.Context, w http.ResponseWriter, cfg config.Confi
 	if register {
 		w.WriteHeader(201)
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"user": u, "session": s})
+	_ = json.NewEncoder(w).Encode(SessionResponse{u, s})
 }

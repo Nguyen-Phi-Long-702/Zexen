@@ -16,6 +16,7 @@ import (
 	"zexen/internal/config"
 	"zexen/internal/lib/apperror"
 	"zexen/internal/lib/supabase"
+	"zexen/internal/modules/users"
 )
 
 var uuid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -25,12 +26,7 @@ type Principal struct {
 	SessionID string `json:"session_id"`
 }
 
-type user struct {
-	ID          string  `json:"id"`
-	Username    string  `json:"username"`
-	DisplayName string  `json:"display_name"`
-	AvatarURL   *string `json:"avatar_url"`
-}
+type user = users.Summary
 
 func signedPayload(token string, google bool, fetch func(*json.RawMessage) bool) ([]byte, int) {
 	var header struct {

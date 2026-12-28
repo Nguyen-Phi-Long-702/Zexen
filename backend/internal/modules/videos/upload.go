@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"mime"
 	"mime/multipart"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -214,7 +212,7 @@ func (a *attempt) receive(ctx context.Context, reader *multipart.Reader, m metad
 		return reply{}, failure
 	}
 	if (result.Code != "DONE" && result.Code != "PENDING") || !uuid.MatchString(result.VideoID) ||
-		result.Status == "" || result.Embedding == "" {
+		!validVideoState(result.Status, result.Embedding) {
 		return reply{}, unavailable
 	}
 	return result, nil
@@ -332,13 +330,16 @@ func Upload(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
 			delete(active, p.UserID)
 			mu.Unlock()
 		}()
-		wait := limiter.Reserve(middleware.Charge{Rule: middleware.Rule{Name: "video", Limit: 5, Window: time.Hour}, Principal: p.UserID, Count: 1})
-		if wait > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-			apperror.WriteCode(w, 429, "UPLOAD_RATE_LIMITED", nil)
+		key := strings.ToLower(single(r.Header, "Idempotency-Key"))
+		if !uuid.MatchString(key) {
+			apperror.Write(w, 422)
 			return
 		}
-		a := attempt{cfg: cfg, actor: p, key: strings.ToLower(single(r.Header, "Idempotency-Key")),
+		wait := limiter.ReserveUpload(p.UserID, "VIDEO", key)
+		if !middleware.Allow(w, wait, "UPLOAD_RATE_LIMITED") {
+			return
+		}
+		a := attempt{cfg: cfg, actor: p, key: key,
 			send: cloudinary.Upload, inspect: cloudinary.Inspect}
 		res, failure := a.run(w, r)
 		if failure != nil {
@@ -358,8 +359,8 @@ func Upload(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
 		} else if a.token != "" {
 			w.WriteHeader(201)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"video": map[string]string{
-			"id": res.VideoID, "upload_request_id": a.key, "status": res.Status, "embedding_status": res.Embedding,
+		_ = json.NewEncoder(w).Encode(Detail[UploadResult]{UploadResult{
+			ID: res.VideoID, RequestID: a.key, Status: res.Status, EmbeddingStatus: res.Embedding,
 		}})
 	})
 	return func(w http.ResponseWriter, r *http.Request) {

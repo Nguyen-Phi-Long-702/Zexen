@@ -3,11 +3,13 @@ package videos
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 
 	"zexen/internal/config"
 	"zexen/internal/lib/apperror"
 	"zexen/internal/lib/supabase"
+	"zexen/internal/middleware"
 	"zexen/internal/modules/auth"
 )
 
@@ -26,8 +28,16 @@ type uploadStatus struct {
 	Avatar    *string `json:"avatar_url,omitempty"`
 }
 
-func Status(cfg config.Config) http.HandlerFunc {
+func validVideoState(status, embedding string) bool {
+	return slices.Contains([]string{"UPLOADING", "PROCESSING", "PUBLISHED", "HIDDEN", "FAILED", "DELETED"}, status) &&
+		slices.Contains([]string{"PENDING", "READY", "FAILED"}, embedding)
+}
+
+func Status(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
 	return auth.Guard(cfg, func(w http.ResponseWriter, r *http.Request, p auth.Principal) {
+		if !middleware.Allow(w, limiter.ReserveUser(r.Pattern, p.UserID, 0), "RATE_LIMITED") {
+			return
+		}
 		key := strings.ToLower(r.PathValue("id"))
 		if !uuid.MatchString(key) {
 			apperror.Write(w, 422)
@@ -44,10 +54,13 @@ func Status(cfg config.Config) http.HandlerFunc {
 			return
 		}
 		video := res.Resource.Kind == "VIDEO" && res.VideoID != nil && *res.VideoID == res.Resource.ID &&
-			res.Status != nil && res.Embedding != nil && res.Avatar == nil
+			res.Status != nil && res.Embedding != nil && validVideoState(*res.Status, *res.Embedding) && res.Avatar == nil
 		avatar := res.Resource.Kind == "AVATAR" && res.Resource.ID == p.UserID &&
-			res.VideoID == nil && res.Status == nil && res.Embedding == nil
-		if res.Key != key || res.State == "" || !uuid.MatchString(res.Resource.ID) || !video && !avatar {
+			res.VideoID == nil && res.Status == nil && res.Embedding == nil &&
+			(res.Avatar == nil || res.State == "SUCCEEDED" && cfg.CloudName != "" &&
+				strings.HasPrefix(*res.Avatar, "https://res.cloudinary.com/"+cfg.CloudName+"/image/upload/"))
+		valid := slices.Contains([]string{"RESERVED", "UPLOADING", "PROCESSING", "SUCCEEDED", "FAILED", "CANCELLED"}, res.State)
+		if res.Key != key || !valid || !uuid.MatchString(res.Resource.ID) || !video && !avatar {
 			apperror.Write(w, 503)
 			return
 		}

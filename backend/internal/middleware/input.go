@@ -73,6 +73,21 @@ func (s *Text) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// Bio phân biệt bỏ qua, xóa bằng null/chuỗi rỗng và cập nhật.
+type NullableText struct {
+	Set   bool
+	Value *Text `validate:"omitempty,max=160"`
+}
+
+func (n *NullableText) UnmarshalJSON(data []byte) error {
+	n.Set = true
+	n.Value = nil
+	if string(data) == "null" || string(data) == `""` {
+		return nil
+	}
+	return json.Unmarshal(data, &n.Value)
+}
+
 func (s Text) Length() int {
 	return utf8.RuneCountInString(string(s))
 }
@@ -127,6 +142,9 @@ func Decode(body []byte, dst any) int {
 	if dec.Decode(dst) != nil || (reflect.TypeOf(dst).Elem().Kind() == reflect.Struct && validate.Struct(dst) != nil) {
 		return 422
 	}
+	if value, ok := dst.(interface{ Valid() bool }); ok && !value.Valid() {
+		return 422
+	}
 	var extra json.RawMessage
 	if dec.Decode(&extra) != io.EOF {
 		return 400
@@ -164,6 +182,10 @@ func pairedSurrogates(b []byte) bool {
 // encoding/json chấp nhận key khác hoa thường và ghi đè key trùng.
 func matches(dec *json.Decoder, typ reflect.Type, depth int) bool {
 	token, err := dec.Token()
+	if typ == reflect.TypeFor[NullableText]() {
+		_, isString := token.(string)
+		return err == nil && (token == nil || isString)
+	}
 	if err != nil || token == nil {
 		return false
 	}

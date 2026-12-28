@@ -190,7 +190,7 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		} else if f.mode == "direct" || args["p_user_id"] != owner || args["p_session_id"] != sid {
 			write(200, "null")
 		} else {
-			_ = json.NewEncoder(w).Encode(user{owner, "user_1", "Á", nil})
+			_ = json.NewEncoder(w).Encode(user{ID: owner, Username: "user_1", DisplayName: "Á"})
 		}
 	default:
 		t.Error("unexpected provider call")

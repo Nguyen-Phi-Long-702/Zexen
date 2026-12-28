@@ -39,10 +39,12 @@ func WriteCode(w http.ResponseWriter, status int, code string, details any) {
 	var id [16]byte
 	_, _ = rand.Read(id[:])
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(struct {
 		Error problem `json:"error"`
 	}{problem{code, http.StatusText(status), hex.EncodeToString(id[:]),
-		status == 429 || (status == 503 && code != "UPLOAD_BUDGET_PAUSED" && code != "DEMO_BUDGET_PAUSED"), details}})
+		status == 429 || (status == 503 && code != "UPLOAD_BUDGET_PAUSED" && code != "DEMO_BUDGET_PAUSED" && code != "AUTH_REVOCATION_PENDING"), details}})
 }

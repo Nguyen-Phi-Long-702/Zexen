@@ -21,9 +21,11 @@ import (
 )
 
 const (
-	maxBody      = 53026816
-	maxVideo     = 50 << 20
-	maxThumbnail = 512 << 10
+	maxBody       = 53026816
+	MaxAvatarBody = 5308416
+	MaxAvatar     = 5 << 20
+	maxVideo      = 50 << 20
+	maxThumbnail  = 512 << 10
 )
 
 var (
@@ -67,14 +69,27 @@ func declaration(h http.Header, name string, limit int64) (int64, string) {
 	return n, sum
 }
 
-func (m metadata) fingerprint() string {
+func AvatarHeaders(h http.Header, contentLength int64) (key, fingerprint string, size int64, sum string, status int) {
+	key = strings.ToLower(single(h, "Idempotency-Key"))
+	size, sum = declaration(h, "Avatar", MaxAvatar)
+	if !uuid.MatchString(key) || size == 0 {
+		return "", "", 0, "", 422
+	}
+	if contentLength > MaxAvatarBody {
+		return "", "", 0, "", 413
+	}
+	m := metadata{VideoBytes: size, VideoHash: sum}
+	return key, m.fingerprint("AVATAR"), size, sum, 0
+}
+
+func (m metadata) fingerprint(kind string) string {
 	var data []byte
 	appendText := func(s string) {
 		data = binary.BigEndian.AppendUint32(data, uint32(len(s)))
 		data = append(data, s...)
 	}
 	appendText("upload-fingerprint-v1")
-	appendText("VIDEO")
+	appendText(kind)
 	appendText(m.Caption)
 	data = binary.BigEndian.AppendUint32(data, uint32(len(m.Hashtags)))
 	for _, tag := range m.Hashtags {
@@ -163,13 +178,13 @@ func (m *metadata) fields(reader *multipart.Reader) *problem {
 				return invalidField
 			}
 			for _, tag := range m.Hashtags {
-				if !validText(string(tag), 30) {
+				if !middleware.Hashtag(string(tag)) {
 					return invalidField
 				}
 			}
 		}
 	}
-	m.Hash = m.fingerprint()
+	m.Hash = m.fingerprint("VIDEO")
 	return nil
 }
 

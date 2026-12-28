@@ -4,6 +4,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -33,8 +34,9 @@ type key struct {
 }
 
 type counter struct {
-	bucket *rate.Limiter
-	times  []time.Time
+	bucket  *rate.Limiter
+	times   []time.Time
+	intents []string
 }
 
 type Limiter struct {
@@ -49,6 +51,41 @@ func NewLimiter() *Limiter {
 
 // Kiểm mọi khóa trước khi trừ lượt để một lỗi không làm mất quota khóa khác.
 func (l *Limiter) Reserve(charges ...Charge) time.Duration {
+	return l.reserve("", charges...)
+}
+
+func (l *Limiter) ReserveUpload(actor, kind, id string) time.Duration {
+	if id == "" || (kind != "VIDEO" && kind != "AVATAR") {
+		return time.Second
+	}
+	return l.reserve(id, Charge{Rule{kind, 5, time.Hour}, actor, 1})
+}
+
+func (l *Limiter) ReserveRefresh(ip, session string) time.Duration {
+	rule := Rule{"refresh", 10, time.Minute}
+	return l.Reserve(Charge{rule, "ip:" + ip, 1}, Charge{rule, "session:" + session, 1})
+}
+
+func (l *Limiter) ReserveUser(pattern, actor string, items int) time.Duration {
+	rule := Rule{"default", 100, time.Minute}
+	switch pattern {
+	case "PUT /api/v1/videos/{id}/like", "DELETE /api/v1/videos/{id}/like",
+		"PUT /api/v1/users/{id}/follow", "DELETE /api/v1/users/{id}/follow":
+		rule.Name, rule.Limit = "relation", 30
+	case "POST /api/v1/videos/{id}/comments":
+		rule.Name, rule.Limit = "comment", 10
+	case "GET /api/v1/feed", "GET /api/v1/feed/popular":
+		rule.Name, rule.Limit = "feed", 30
+	case "GET /api/v1/search":
+		rule.Name, rule.Limit = "search", 20
+	case "POST /api/v1/events":
+		return l.Reserve(Charge{Rule{"events", 60, time.Minute}, actor, 1},
+			Charge{Rule{"items", 120, time.Minute}, actor, items})
+	}
+	return l.Reserve(Charge{rule, actor, 1})
+}
+
+func (l *Limiter) reserve(intent string, charges ...Charge) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -69,6 +106,12 @@ func (l *Limiter) Reserve(charges ...Charge) time.Duration {
 		}
 		for len(c.times) > 0 && !c.times[0].After(now.Add(-k.Window)) {
 			c.times = c.times[1:]
+			if len(c.intents) > 0 {
+				c.intents = c.intents[1:]
+			}
+		}
+		if intent != "" && slices.Contains(c.intents, intent) {
+			return 0
 		}
 		if excess := len(c.times) + count - k.Limit; excess > 0 {
 			retry = max(retry, c.times[excess-1].Add(k.Window).Sub(now))
@@ -111,11 +154,23 @@ func (l *Limiter) Reserve(charges ...Charge) time.Duration {
 			l.keys[k] = c
 		}
 		c.bucket.AllowN(now, count)
+		if intent != "" {
+			c.intents = append(c.intents, intent)
+		}
 		for range count {
 			c.times = append(c.times, now)
 		}
 	}
 	return 0
+}
+
+func Allow(w http.ResponseWriter, wait time.Duration, code string) bool {
+	if wait <= 0 {
+		return true
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+	apperror.WriteCode(w, 429, code, nil)
+	return false
 }
 
 func (l *Limiter) Public(next http.Handler) http.Handler {
@@ -129,9 +184,7 @@ func (l *Limiter) Public(next http.Handler) http.Handler {
 			ip = r.RemoteAddr
 		}
 		wait := l.Reserve(Charge{Rule{"public", 100, time.Minute}, ip, 1})
-		if wait > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-			apperror.Write(w, 429)
+		if !Allow(w, wait, "RATE_LIMITED") {
 			return
 		}
 		if _, ok := Query(w, r); ok {

@@ -63,6 +63,8 @@ func fixture(t *testing.T, order string) *http.Request {
 			}
 		case "hashtags":
 			err = m.WriteField(name, `["A","a","A"]`)
+		case "invalidTag":
+			err = m.WriteField("hashtags", `["a-b"]`)
 		case "json":
 			err = m.WriteField("hashtags", "[")
 		case "long":
@@ -109,6 +111,7 @@ func TestUploadFlow(t *testing.T) {
 		{"encoded", "caption hashtags encoded thumbnail", "INVALID_MULTIPART", 0, 1},
 		{"oversize", "caption hashtags headers thumbnail", "INVALID_MULTIPART", 0, 1},
 		{"long", "long hashtags", "VALIDATION_ERROR", 0, 0},
+		{"invalidTag", "caption invalidTag", "VALIDATION_ERROR", 0, 0},
 		{"json", "caption json", "VALIDATION_ERROR", 0, 0},
 		{"hash", ok, "INVALID_FILE", 1, 1},
 		{"truncated", ok, "INVALID_MULTIPART", 2, 1},

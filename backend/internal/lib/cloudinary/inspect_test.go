@@ -85,12 +85,17 @@ func TestMP4(t *testing.T) {
 	if err := inspectMP4(data, v); err != nil {
 		t.Fatal(err)
 	}
+	v.Audio = &Codec{}
+	if inspectMP4(data, v) == nil {
+		t.Fatal("empty codec with audio track")
+	}
 }
 
 func TestInspect(t *testing.T) {
 	old := client.Transport
 	defer func() { client.Transport = old }()
 	f, m, _, v, cover := sample()
+	v.Audio = &Codec{}
 	data := bytes.Join([][]byte{f, m, box("mdat", make([]byte, window))}, nil)
 	v.Bytes = int64(len(data))
 	valid := fmt.Sprintf("bytes 0-1048575/%d", v.Bytes)

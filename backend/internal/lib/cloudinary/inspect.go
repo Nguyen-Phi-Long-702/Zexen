@@ -29,7 +29,7 @@ func Inspect(ctx context.Context, name string, v, t Asset) (Delivery, error) {
 		v.Resource != "video" || t.Resource != "image" || v.Version <= 0 || t.Version <= 0 ||
 		v.AssetID == "" || t.AssetID == "" || v.AssetID == t.AssetID || v.Existing || t.Existing ||
 		v.Format != "mp4" || (t.Format != "jpg" && t.Format != "jpeg") ||
-		v.Video == nil || v.Video.Codec != "h264" || v.Audio != nil && v.Audio.Codec != "aac" ||
+		v.Video == nil || v.Video.Codec != "h264" || v.Audio != nil && v.Audio.Codec != "" && v.Audio.Codec != "aac" ||
 		v.Duration <= 0 || v.Duration > 60 || v.Bytes <= 0 || v.Bytes > 50<<20 || t.Bytes <= 0 || t.Bytes > 512<<10 ||
 		min(v.Width, v.Height, t.Width, t.Height) <= 0 || max(v.Width, v.Height) > 1280 || min(v.Width, v.Height) > 720 ||
 		t.Width > v.Width || t.Height > v.Height || v.Width*t.Height != v.Height*t.Width {

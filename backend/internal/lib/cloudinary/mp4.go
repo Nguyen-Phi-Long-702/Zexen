@@ -16,7 +16,7 @@ func inspectMP4(data []byte, v Asset) error {
 	if !m.scan(data, "root", 1, uint64(v.Bytes), v) {
 		return ErrStream
 	}
-	if !m.video || !m.color || !m.avc || m.audio != (v.Audio != nil) {
+	if !m.video || !m.color || !m.avc || m.audio != (v.Audio != nil && v.Audio.Codec == "aac") {
 		return ErrMetadata
 	}
 	return nil

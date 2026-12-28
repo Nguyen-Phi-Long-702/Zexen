@@ -75,7 +75,7 @@ interface AuthApi {
     suspend fun refresh(@Body request: RefreshRequest): Response<AuthResponse>
 
     @POST("auth/logout")
-    suspend fun logout(@retrofit2.http.Header("Authorization") bearer: String): Response<Unit>
+    suspend fun logout(@retrofit2.http.Tag credential: com.philong.zexen.data.session.LogoutCredential): Response<Unit>
 
     @POST("auth/challenge")
     suspend fun challenge(): Response<Challenge>

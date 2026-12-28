@@ -58,6 +58,10 @@ class EmailViewModel @Inject constructor(
         if (connecting?.isActive == true) return
         connection.value = null
         connecting = viewModelScope.launch {
+            if (!sessions.prepare()) {
+                connection.value = -1
+                return@launch
+            }
             val status = warm.connect()
             connection.value = if (status == 200 && !sessions.restore()) 503 else status
         }
@@ -82,7 +86,7 @@ class EmailViewModel @Inject constructor(
                 Logout.Unknown -> "Đã đăng xuất trên máy này. Chưa thể xác nhận đăng xuất trên máy chủ."
                 Logout.CleanupFailed -> "Chưa thể xác nhận đã xóa dữ liệu trên máy này."
             })
-            if (startup.value != 200) connection.value = 200
+            if (startup.value != 200) connect()
         }
     }
 
@@ -119,11 +123,12 @@ class EmailViewModel @Inject constructor(
                 current.value = before.copy(error = "Hãy chọn đúng tài khoản trước đó hoặc quay lại để đổi tài khoản.")
                 return
             }
-            val result = sessions.login(stamp, true, register) { api.google(GoogleRequest(
-                challenge.id, challenge.nonce, credential.idToken,
-                invitation.takeIf { register }, username.takeIf { register },
-                GOOGLE_NOTICE.takeIf { accepted && (register || before.needsNotice) }
-            ))
+            val result = sessions.login(stamp, true, register) {
+                api.google(GoogleRequest(
+                    challenge.id, challenge.nonce, credential.idToken,
+                    invitation.takeIf { register }, username.takeIf { register },
+                    GOOGLE_NOTICE.takeIf { accepted && (register || before.needsNotice) }
+                ))
             }
             if (result.body != null) {
                 selectedGoogleId = null

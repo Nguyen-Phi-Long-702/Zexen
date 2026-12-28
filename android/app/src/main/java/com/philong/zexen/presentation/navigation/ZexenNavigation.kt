@@ -110,6 +110,6 @@ private fun Connection(email: EmailViewModel, status: Int?) {
             Modifier.heightIn(min = 48.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0071E3), contentColor = Color.White)
         ) { Text(if (loading) "Hủy" else "Thử lại", fontSize = 15.sp) }
-        if (!loading) TextButton({ email.logout() }) { Text("Đăng xuất trên máy này") }
+        if (!loading && email.sessions.hasCredential) TextButton({ email.logout() }) { Text("Đăng xuất trên máy này") }
     }
 }

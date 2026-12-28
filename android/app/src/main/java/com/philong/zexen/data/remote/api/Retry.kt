@@ -38,7 +38,7 @@ private fun Response<*>.retryAfter(): Long {
 
 enum class Policy(val retries: Int) { Get(3), Desired(1), Events(1), Once(0) }
 
-class Result<T>(val status: Int, val body: T?, val error: Problem?, val waitMs: Long = 0)
+class Result<T>(val status: Int, val body: T?, val error: Problem?, val waitMs: Long = 0, val cached: Boolean = false)
 
 class Retry(
     val now: () -> Long = SystemClock::elapsedRealtime,
@@ -58,7 +58,8 @@ class Retry(
             val outcome = try {
                 withTimeoutOrNull(deadline - now()) {
                     val response = send()
-                    Result(response.code(), response.body(), response.problem(), response.retryAfter())
+                    Result(response.code(), response.body(), response.problem(), response.retryAfter(),
+                        response.raw().cacheResponse != null || response.headers()["Age"] != null)
                 } ?: return timeout
             } catch (_: IOException) {
                 Result<T>(0, null, null)
@@ -93,6 +94,11 @@ class WarmUp(private val api: HealthApi, private val retry: Retry = Retry()) {
     private var until = 0L
     fun policy() = lease?.takeIf { retry.now() < until }
 
+    private fun validVersion(value: String) = value == "unreviewed" || runCatching {
+        val id = java.util.UUID.fromString(value)
+        id.version() == 4 && id.variant() == 2 && id.toString() == value
+    }.getOrDefault(false)
+
     suspend fun connect(): Int {
         val end = retry.now() + 90000
         lease = null
@@ -106,9 +112,9 @@ class WarmUp(private val api: HealthApi, private val retry: Retry = Retry()) {
         }
         if (ready.status != 200) return ready.status
         val body = ready.body ?: return -1
-        if (body.status != "ready" || body.policy.ttl != 60 || body.policy.version.isBlank()) return -1
+        if (body.status != "ready" || body.policy.ttl != 60 || !validVersion(body.policy.version)) return -1
         until = start + 60000
-        if (retry.now() < until && ready.waitMs == 0L) lease = body.policy
+        if (retry.now() < until && !ready.cached) lease = body.policy
         return 200
     }
 }

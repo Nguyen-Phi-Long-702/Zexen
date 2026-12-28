@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -242,7 +244,8 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
                             }
                         }
                         state.error?.takeUnless { it.startsWith("Tên này") }?.let {
-                            Text(it, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)
+                            Text(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .padding(16.dp, 12.dp), fontSize = 14.sp)
                         }
                         val validRegistration = invitation.isNotBlank() &&

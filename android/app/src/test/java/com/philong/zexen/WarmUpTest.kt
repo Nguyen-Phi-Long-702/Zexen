@@ -28,7 +28,7 @@ class WarmUpTest {
         override suspend fun ready(): Response<Ready> {
             clock += readyTime
             calls++
-            return Response.success(Ready("ready", RuntimePolicy("v1", false, false, ttl)))
+            return Response.success(Ready("ready", RuntimePolicy("unreviewed", false, false, ttl)))
         }
     }
     private val warm = WarmUp(api, retry)

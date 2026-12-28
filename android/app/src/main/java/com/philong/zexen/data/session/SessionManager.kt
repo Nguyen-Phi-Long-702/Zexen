@@ -18,6 +18,12 @@ data class Owner(val userId: String, val generation: Long)
 class SignedIn(val owner: Owner, val name: String, val google: Boolean)
 enum class Logout { Confirmed, Pending, Unknown, Offline, CleanupFailed }
 
+class LogoutCredential internal constructor(private val token: String) {
+    internal fun attach(builder: Request.Builder) {
+        builder.header("Authorization", "Bearer $token")
+    }
+}
+
 class Permit internal constructor(
     private val valid: () -> Boolean,
     private val attach: (Request, Request.Builder) -> Boolean
@@ -34,11 +40,11 @@ class SessionManager(
     private val disk = Mutex()
     private val state = MutableStateFlow<SignedIn?>(null)
     val signedIn = state.asStateFlow()
-    private var binding: Binding? = null
+    @Volatile private var binding: Binding? = null
     private var access: String? = null
-    private var accessEnd = 0L
-    private var appEnd = 0L
-    private var version = 0L
+    @Volatile private var accessEnd = 0L
+    @Volatile private var appEnd = 0L
+    @Volatile private var version = 0L
     private var flight: Deferred<Boolean>? = null
     private var expiry: Job? = null
     private var tasks = SupervisorJob()
@@ -65,8 +71,6 @@ class SessionManager(
 
     @Synchronized fun track(owner: Owner, job: Job) {
         if (!active(owner)) throw CancellationException()
-        val handle = tasks.invokeOnCompletion { job.cancel() }
-        job.invokeOnCompletion { handle.dispose() }
         mediaJobs.add(job)
         job.invokeOnCompletion { synchronized(this) { mediaJobs.remove(job) } }
     }
@@ -150,7 +154,14 @@ class SessionManager(
         if (generation != expected || state.value != null || synchronized(this) { binding != null })
             throw CancellationException()
         val start = retry.now()
-        val response = retry.execute(Policy.Once, start + 30000, { generation == expected }, send = send)
+        val parent = synchronized(this) {
+            if (expected != generation) throw CancellationException()
+            tasks
+        }
+        val call = scope.async(parent) {
+            retry.execute(Policy.Once, start + 30000, { generation == expected }, send = send)
+        }
+        val response = try { call.await() } finally { call.cancel() }
         val data = response.body
         val ok = if (google) response.status in listOf(200, 201) else response.status == if (register) 201 else 200
         if (ok && data != null && (google || !data.verified) && publish(expected, null, data, google, start))
@@ -158,9 +169,9 @@ class SessionManager(
         return Result(response.status, null, response.error, response.waitMs)
     }
 
-    suspend fun restore(): Boolean {
+    suspend fun prepare(): Boolean {
         val stamp = generation
-        if (state.value != null) return true
+        if (state.value != null || hasCredential) return true
         if (synchronized(this) { cleanup }?.await() == false) return false
         val saved = try {
             withContext(Dispatchers.IO) { disk.withLock { store.load() } } ?: return true
@@ -174,6 +185,16 @@ class SessionManager(
             if (stamp != generation) return false
             if (binding == null) binding = saved
         }
+        return true
+    }
+
+    val hasCredential get() = binding != null
+
+    suspend fun restore(): Boolean {
+        if (!hasCredential && !prepare()) return false
+        if (state.value != null || !hasCredential) return true
+        val stamp = generation
+        if (binding?.valid(now()) != true) return reset(stamp)
         return rotate(stamp, version) || synchronized(this) { binding == null && state.value == null }
     }
 
@@ -205,9 +226,14 @@ class SessionManager(
             tasks
         }
         val work = scope.async(parent) {
+            val deadline = if (policy == Policy.Events) minOf(end, retry.now() + 30000) else end
+            if (retry.now() >= deadline) return@async Result<String>(408, null, null)
             val safe = when (policy) {
-                Policy.Get -> request.method == "GET"
-                Policy.Desired -> request.method in listOf("PUT", "DELETE") && request.body == null
+                Policy.Get -> request.method == "GET" &&
+                    (request.url.encodedPath !in listOf("/api/v1/feed", "/api/v1/feed/popular") ||
+                        request.url.queryParameter("cursor") != null ||
+                        runCatching { java.util.UUID.fromString(request.url.queryParameter("creation_id")) }.isSuccess)
+                Policy.Desired -> request.method in listOf("PUT", "DELETE") && (request.body == null || request.body?.contentLength() == 0L)
                 Policy.Events -> request.method == "POST" && request.url.encodedPath == "/api/v1/events" &&
                     request.body?.contentType()?.subtype == "json" && request.body?.isOneShot() == false
                 Policy.Once -> false
@@ -215,10 +241,10 @@ class SessionManager(
             var seen = synchronized(this@SessionManager) { version }
             val live = { active(owner) && valid() }
             if (!live()) throw CancellationException()
-            if (retry.now() >= accessEnd && withTimeoutOrNull(end - retry.now()) {
+            if (retry.now() >= accessEnd && withTimeoutOrNull(deadline - retry.now()) {
                     rotate(owner.generation, seen)
                 } != true) return@async Result<String>(503, null, null)
-            retry.execute(if (safe) policy else Policy.Once, end, live, { rotate(owner.generation, seen) }) {
+            retry.execute(if (safe) policy else Policy.Once, deadline, live, { rotate(owner.generation, seen) }) {
                 val permit = Permit(live) { _, builder ->
                     synchronized(this@SessionManager) {
                         if (!active(owner)) false else {
@@ -235,11 +261,14 @@ class SessionManager(
     }
 
     suspend fun logout(expected: Long): Logout {
-        val captured = synchronized(this) { if (generation == expected) access else null }
+        val captured = synchronized(this) {
+            if (generation != expected) return Logout.Unknown
+            access
+        }
         if (!reset(expected)) return Logout.CleanupFailed
         if (captured == null) return Logout.Unknown
         return try {
-            val result = api.logout("Bearer $captured")
+            val result = api.logout(LogoutCredential(captured))
             val error = result.problem()
             when {
                 result.code() == 204 -> Logout.Confirmed

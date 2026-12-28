@@ -27,7 +27,7 @@ class SessionTest {
     private val end = now.plusSeconds(604800).toString()
     private var clock = 0L
     private val retry = Retry({ clock }, { clock += it }, { 0 })
-    private var saved: Binding? = null
+    @Volatile private var saved: Binding? = null
     private var broken = false
     private val store = object : CredentialStore {
         override fun load() = saved
@@ -95,7 +95,7 @@ class SessionTest {
             }
         }
 
-    @Test fun admissionAndNewGeneration() = runBlocking {
+    @Test(timeout = 15000) fun admissionAndNewGeneration() = runBlocking {
         val first = login()
         assertEquals(Logout.Confirmed, sessions.logout(first.generation))
         assertNull(saved)
@@ -107,7 +107,7 @@ class SessionTest {
         assertTrue(saved!!.google)
     }
 
-    @Test fun coldStartValidInvalidAndTemporary() = runBlocking {
+    @Test(timeout = 15000) fun coldStartValidInvalidAndTemporary() = runBlocking {
         login()
         reply = { throw UnknownHostException() }
         assertFalse(manager().restore())
@@ -125,7 +125,7 @@ class SessionTest {
         assertNull(saved)
     }
 
-    @Test fun badBindingNeverDispatches() = runBlocking {
+    @Test(timeout = 15000) fun badBindingNeverDispatches() = runBlocking {
         for (value in listOf(Binding(a,sid,"x",now.toString(),false), Binding("",sid,"x",end,false),
             Binding(a,"","x",end,false), Binding(a,sid,"","bad",false))) {
             saved = value
@@ -135,7 +135,7 @@ class SessionTest {
         assertEquals(0, rotations.get())
     }
 
-    @Test fun rejectMismatchesAndLostAck() = runBlocking {
+    @Test(timeout = 15000) fun rejectMismatchesAndLostAck() = runBlocking {
         login()
         val original = saved
         for (payload in listOf(json(id = b), json(session = b), json(expires = now.plusSeconds(60).toString()),
@@ -153,7 +153,7 @@ class SessionTest {
         assertSame(original, saved)
     }
 
-    @Test fun concurrentUnauthorizedAndLateResponse() = runBlocking {
+    @Test(timeout = 15000) fun concurrentUnauthorizedAndLateResponse() = runBlocking {
         val owner = login()
         business = { if (it.header("Authorization") == "Bearer at0") 401 else 200 }
         withTimeout(5000) {
@@ -168,7 +168,7 @@ class SessionTest {
         assertEquals(3, rotations.get())
     }
 
-    @Test fun noReplayOnUnsafePost() = runBlocking {
+    @Test(timeout = 15000) fun noReplayOnUnsafePost() = runBlocking {
         val owner = login()
         val post = get.newBuilder().post(MultipartBody.Builder().addFormDataPart("k","v").build()).build()
         var calls = 0
@@ -180,7 +180,7 @@ class SessionTest {
         assertEquals(0, rotations.get())
     }
 
-    @Test fun logoutOutcomes() = runBlocking {
+    @Test(timeout = 15000) fun logoutOutcomes() = runBlocking {
         for ((status, result) in listOf(0 to Logout.Offline, 408 to Logout.Unknown,
             503 to Logout.Unknown, 504 to Logout.Pending, 204 to Logout.Confirmed)) {
             val owner = login()
@@ -198,7 +198,7 @@ class SessionTest {
         }
     }
 
-    @Test fun responseAndMediaAfterSwitch() = runBlocking {
+    @Test(timeout = 15000) fun responseAndMediaAfterSwitch() = runBlocking {
         val owner = login()
         val entered = CompletableDeferred<Unit>()
         val late = CompletableDeferred<Unit>()
@@ -213,7 +213,7 @@ class SessionTest {
             }
             leaked = true
         }
-        entered.await()
+        withTimeout(5000) { entered.await() }
         sessions.logout(owner.generation)
         assertTrue(job.isCancelled)
         user = b
@@ -224,5 +224,117 @@ class SessionTest {
         assertFalse(leaked)
         assertTrue(sessions.active(second))
         assertEquals(b, saved!!.user)
+    }
+
+    @Test(timeout = 15000) fun refreshAndLoginCannotRestoreAfterLogout() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val done = java.util.concurrent.CountDownLatch(1)
+        val first = login()
+        reply = {
+            entered.complete(Unit)
+            done.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            200 to json(id = a)
+        }
+        business = { 401 }
+        val pending = launch { request(first) }
+        withTimeout(5000) { entered.await() }
+        sessions.logout(first.generation)
+        user = b
+        val second = login()
+        done.countDown()
+        pending.join()
+        assertTrue(sessions.active(second))
+        assertEquals(b, saved!!.user)
+
+        val fresh = manager()
+        val late = CompletableDeferred<Response<AuthResponse>>()
+        val login = launch(start = CoroutineStart.UNDISPATCHED) {
+            fresh.login(0, false, false) { withContext(NonCancellable) { late.await() } }
+        }
+        fresh.logout(0)
+        late.complete(Response.success(Json.decodeFromString<AuthResponse>(json())))
+        login.join()
+        assertNull(fresh.signedIn.value)
+        assertNull(saved)
+    }
+
+    @Test(timeout = 15000) fun cancelOneWaiterKeepsRefreshForOthers() = runBlocking {
+        val owner = login()
+        val entered = CompletableDeferred<Unit>()
+        val done = java.util.concurrent.CountDownLatch(1)
+        reply = {
+            entered.complete(Unit)
+            done.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            200 to json()
+        }
+        business = { if (it.header("Authorization") == "Bearer at0") 401 else 200 }
+        val first = launch { request(owner) }
+        withTimeout(5000) { entered.await() }
+        val second = async { request(owner) }
+        first.cancelAndJoin()
+        done.countDown()
+        assertEquals(200, second.await().status)
+        assertEquals(1, rotations.get())
+    }
+
+    @Test(timeout = 15000) fun apiOnlyAndNoRedirect() = runBlocking {
+        val owner = login()
+        var received = 0
+        business = { received++; check(it.header("Authorization") == "Bearer at0"); 302 }
+        assertEquals(302, request(owner).status)
+        for (url in listOf("https://cdn.example.invalid/api/v1/profile",
+            "https://zexen.onrender.com.invalid/api/v1/profile",
+            "https://zexen.onrender.com:444/api/v1/profile", "http://zexen.onrender.com/api/v1/profile",
+            "https://zexen.onrender.com/api/v1/ready", "https://zexen.onrender.com/api/v1/auth/login")) {
+            val r = get.newBuilder().url(url).build()
+            assertEquals(0, sessions.request(owner, r, Policy.Once, 30000) {
+                client.newCall(it).execute().use { Response.success("unexpected") }
+            }.status)
+        }
+        assertEquals(1, received)
+    }
+
+    @Test(timeout = 15000) fun budgetOverridesAndRetryAfter() = runBlocking {
+        var calls = 0
+        fun unavailable(code: String, status: Int): Response<String> {
+            calls++
+            val raw = okhttp3.Response.Builder().request(get).protocol(Protocol.HTTP_1_1).code(status)
+                .header("Retry-After","3").message("test").build()
+            return Response.error(error(code).replace("false", "true").toResponseBody(), raw)
+        }
+        for (code in listOf("UPLOAD_BUDGET_PAUSED","DEMO_BUDGET_PAUSED")) {
+            assertEquals("id", retry.execute(Policy.Get,30000) { unavailable(code,503) }.error?.request_id)
+        }
+        assertEquals(2,calls)
+        retry.execute(Policy.Get, 30000) { unavailable("RATE_LIMITED",429) }
+        assertEquals(10000L,clock)
+        assertEquals(6,calls)
+        for (policy in listOf(Policy.Desired,Policy.Events)) {
+            retry.execute(policy, clock + 30000) { unavailable("SERVICE_UNAVAILABLE",503) }
+        }
+        assertEquals(10,calls)
+        val malformed = retry.execute<String>(Policy.Get, clock + 30000) {
+            Response.error(431,"<html>".toResponseBody())
+        }
+        assertEquals(431, malformed.status)
+        assertNull(malformed.error)
+    }
+
+    @Test(timeout = 15000) fun invalidSessionVersusOffline() = runBlocking {
+        val owner = login()
+        business = { 401 }
+        reply = { throw SocketTimeoutException() }
+        request(owner)
+        assertTrue(sessions.active(owner))
+        reply = { 503 to error("SERVICE_UNAVAILABLE") }
+        request(owner)
+        assertTrue(sessions.active(owner))
+        reply = { 401 to "{}" }
+        request(owner)
+        assertTrue(sessions.active(owner))
+        reply = { 401 to error("SESSION_INVALID") }
+        runCatching { request(owner) }
+        assertFalse(sessions.active(owner))
+        withTimeout(2000) { while (saved != null) delay(10) }
     }
 }

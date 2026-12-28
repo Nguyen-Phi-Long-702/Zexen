@@ -39,9 +39,9 @@ object NetworkModule {
             val builder = request.newBuilder().removeHeader("Authorization").tag(Attempt::class.java, Attempt())
             val permit = request.tag(Permit::class.java)
             if (local && route == "auth/logout" && request.method == "POST" && permit == null) {
-                request.header("Authorization")?.let { builder.header("Authorization", it) }
+                request.tag(LogoutCredential::class.java)?.attach(builder)
             } else if (permit != null) {
-                if (!local || route.startsWith("auth/") || route in listOf("health", "ready") ||
+                if (!local || route.substringBefore('/') in listOf("auth", "ready", "health") ||
                     '%' in route || route.startsWith("/") || !permit.authorize(request, builder)
                 ) throw IOException("Invalid session request")
             }

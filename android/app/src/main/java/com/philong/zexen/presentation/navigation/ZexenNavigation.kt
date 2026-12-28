@@ -80,7 +80,7 @@ fun ZexenNavigation(email: EmailViewModel) {
         composable<Login> {
             if (form.pending && account == null) {
                 BackHandler { email.clear() }
-                SessionMessage("Đã thoát Zexen", form.error.orEmpty(), false, "Về đăng nhập", email::clear)
+                SessionMessage("Đã thoát Zexen", form.error.orEmpty(), false, "Về đăng nhập", email::clear, icon = R.drawable.lock)
             } else {
                 key(account?.owner) { EmailScreen(email) { controller.popBackStack() } }
             }
@@ -101,13 +101,14 @@ private fun Connection(email: EmailViewModel, status: Int?) {
     }
     SessionMessage(title, detail, loading, if (loading) "Hủy" else "Thử lại",
         if (loading) email::cancel else email::connect,
-        if (!loading && email.sessions.hasCredential) email::logout else null)
+        if (!loading && email.sessions.hasCredential) email::logout else null,
+        if (status == 0) R.drawable.wifi_off else R.drawable.cloud_off)
 }
 
 @Composable
 private fun SessionMessage(
     title: String, detail: String, loading: Boolean, label: String,
-    action: () -> Unit, logout: (() -> Unit)? = null
+    action: () -> Unit, logout: (() -> Unit)? = null, icon: Int
 ) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(32.dp)
@@ -116,7 +117,7 @@ private fun SessionMessage(
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
     ) {
         if (loading) CircularProgressIndicator(Modifier.size(28.dp), color = Color(0xFF0071E3), strokeWidth = 2.dp)
-        else Icon(painterResource(R.drawable.ph_warning), null, Modifier.size(48.dp))
+        else Icon(painterResource(icon), null, Modifier.size(48.dp))
         Text(title, fontWeight = FontWeight.SemiBold, fontSize = 25.sp, lineHeight = 29.sp,
             letterSpacing = (-0.625).sp, textAlign = TextAlign.Center)
         Text(detail, fontSize = 15.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,

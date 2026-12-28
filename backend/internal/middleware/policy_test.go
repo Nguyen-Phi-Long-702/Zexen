@@ -12,8 +12,10 @@ func TestIntentWindows(t *testing.T) {
 	l.now = func() time.Time { return now }
 	for _, kind := range []string{"VIDEO", "AVATAR"} {
 		for i := range 5 {
-			if l.UploadWait("a", kind, strconv.Itoa(i)) != 0 || l.UploadWait("a", kind, strconv.Itoa(i)) != 0 {
-				t.Fatal("preview charged an intent")
+			for range 2 {
+				if l.UploadWait("a", kind, strconv.Itoa(i)) != 0 {
+					t.Fatal("preview charged an intent")
+				}
 			}
 			if l.ReserveUpload("a", kind, strconv.Itoa(i)) != 0 {
 				t.Fatal("quota shared between kinds")

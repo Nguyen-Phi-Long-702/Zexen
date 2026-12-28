@@ -53,8 +53,8 @@ jobs:
           sudo apt-get install -y postgresql-server-dev-16
           git clone --depth 1 --branch v0.8.2 https://github.com/pgvector/pgvector.git "$RUNNER_TEMP/vector"
           test "$(git -C "$RUNNER_TEMP/vector" rev-parse HEAD)" = cab9da72c04353f143bb06b42ab70a403daac64a
-          make -s -C "$RUNNER_TEMP/vector" PG_CONFIG=/usr/lib/postgresql/16/bin/pg_config
-          sudo make -s -C "$RUNNER_TEMP/vector" PG_CONFIG=/usr/lib/postgresql/16/bin/pg_config install
+          make -s -C "$RUNNER_TEMP/vector" PG_CONFIG=/usr/lib/postgresql/16/bin/pg_config with_llvm=no
+          sudo make -s -C "$RUNNER_TEMP/vector" PG_CONFIG=/usr/lib/postgresql/16/bin/pg_config with_llvm=no install
           sudo pg_ctlcluster 16 main start || sudo pg_ctlcluster 16 main status
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 <<'SQL'
           create role anon;

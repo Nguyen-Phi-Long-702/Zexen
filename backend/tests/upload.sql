@@ -218,6 +218,10 @@ begin
                     or public.feed_candidates(other,now(),true,'popular')#>>'{items,0,id}' is distinct from vid::text
                     or not exists(select from public.feed_rows(other,batch->'items',0,10) where dto->>'id'=vid::text)
                     then raise exception 'seen or replay'; end if;
+                update public.operational_usage_daily set playback_allowed=false where policy_version is not null;
+                if public.read_feed(other,other_session,empty_key,null,0,1,'popular',false)->>'code'
+                    is distinct from 'DEMO_BUDGET_PAUSED' then raise exception 'closed playback'; end if;
+                update public.operational_usage_daily set playback_allowed=true where policy_version is not null;
                 perform public.read_feed(other,other_session,empty_key,null,0,1,'popular',false);
                 update public.watch_events set received_at=now()-interval '24 hours' where user_id=other;
                 if public.feed_candidates(other,now(),false,'popular')#>>'{items,0,id}' is distinct from vid::text

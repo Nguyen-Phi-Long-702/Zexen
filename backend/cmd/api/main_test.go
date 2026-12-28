@@ -61,7 +61,7 @@ func TestProbes(t *testing.T) {
 		server(cfg).Handler.ServeHTTP(w, r)
 		body := w.Body.String()
 		cache := "no-store"
-		if strings.HasPrefix(path, "uploads/") {
+		if strings.HasPrefix(path, "uploads/") || path == "feed" || path == "feed/popular" {
 			cache = "private, no-store"
 		}
 		if w.Code != status || w.Header().Get("Cache-Control") != cache ||
@@ -81,7 +81,9 @@ func TestProbes(t *testing.T) {
 	}
 	probe(cfg, "health", 200, `{"status":"ok"}`)
 	probe(cfg, "uploads/24a7162f-1720-4726-a5f4-d58519d1e434", 401, "INVALID_TOKEN")
-	probe(cfg, "feed", 404, "NOT_FOUND")
+	probe(cfg, "missing", 404, "NOT_FOUND")
+	probe(cfg, "feed", 401, "INVALID_TOKEN")
+	probe(cfg, "feed/popular", 401, "INVALID_TOKEN")
 	probe(cfg, "ready?x=a", 422, "VALIDATION_ERROR")
 	probe(config.Config{URL: db.URL}, "ready", 503, "SERVICE_UNAVAILABLE")
 	if calls.Load() != 0 {

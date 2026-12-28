@@ -17,6 +17,9 @@ begin
         then return '{"code":"INVALID_FEED_REQUEST"}'; end if;
     perform from public.users where id=p_actor for update;
     if public.session_user_info(p_actor,p_session) is null then return '{"code":"ACCESS_NOT_AVAILABLE"}'; end if;
+    if (public.get_runtime_policy()->>'playback_allowed')::boolean is not true then
+        return '{"code":"DEMO_BUDGET_PAUSED"}';
+    end if;
     ts:=clock_timestamp();
     select * into f from public.feed_sessions where user_id=p_actor
         and (creation_id=p_creation or id=p_feed) for update;

@@ -70,14 +70,8 @@ func (a *attempt) call(ctx context.Context, name string, extra map[string]any) (
 		}
 	}
 	var res reply
-	for i := 0; ; i++ {
-		f := supabase.Admin(ctx, a.cfg, "POST", "/rest/v1/rpc/"+name, extra, &res)
-		if f == nil {
-			break
-		}
-		if i >= 2 || f.Code != "40P01" {
-			return reply{}, unavailable
-		}
+	if supabase.Admin(ctx, a.cfg, "POST", "/rest/v1/rpc/"+name, extra, &res) != nil {
+		return reply{}, unavailable
 	}
 	switch res.Code {
 	case "OK", "REPLAY", "PENDING", "DONE":

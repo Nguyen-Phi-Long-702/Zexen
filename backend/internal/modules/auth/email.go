@@ -213,7 +213,7 @@ func Email(cfg config.Config, limiter *middleware.Limiter, register bool) http.H
 
 func sqlRejected(f *supabase.Failure) bool {
 	return f.Status >= 400 && (f.Code == "P0001" || strings.HasPrefix(f.Code, "23") ||
-		strings.HasPrefix(f.Code, "22") || strings.HasPrefix(f.Code, "42") || f.Code == "40P01")
+		strings.HasPrefix(f.Code, "22") || strings.HasPrefix(f.Code, "42") || f.Code == "40P01" || f.Code == "40001")
 }
 
 func writeFailure(w http.ResponseWriter, f *supabase.Failure, version string) {

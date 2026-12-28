@@ -304,3 +304,20 @@ func TestUploadIdle(t *testing.T) {
 		t.Fatalf("idle %s failure %v cleanup %t", elapsed, failure, cleaned.Load())
 	}
 }
+
+func TestUploadGuardRetryBound(t *testing.T) {
+	for code, want := range map[string]int32{"40P01": 3, "40001": 3, "unknown": 1} {
+		var calls atomic.Int32
+		db := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			w.WriteHeader(500)
+			_ = json.NewEncoder(w).Encode(map[string]string{"code": code})
+		}))
+		a := attempt{cfg: config.Config{URL: db.URL, Key: "admin"}}
+		_, failure := a.call(context.Background(), "upload_access", map[string]any{})
+		db.Close()
+		if failure != unavailable || calls.Load() != want {
+			t.Fatalf("unexpected retry count %d", calls.Load())
+		}
+	}
+}

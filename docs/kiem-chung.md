@@ -518,6 +518,32 @@ Các số trên gồm chi phí race detector và máy khách thử trong cùng t
 - Chỉ mở phát trong hai lượt thử. Dùng snapshot lúc 07:41:40 UTC còn hiệu lực, 0,17 credit theo API, dự báo thận trọng 0,25 credit. Giữ 0 byte và 0 lần gọi tải thêm. Trước thử, ledger ghi 1.196.295 byte và 2 đơn vị xử lý. Sau thử đã đọc lại get_runtime_policy trên Supabase, upload_allowed=false, playback_allowed=false, TTL 60 giây.
 - Pixel 4 giả lập API 29, Google Photos qua ADB mở URL MP4 có fl_original theo đúng public ID và version. Lần đầu khởi chạy báo timeout, sau đó thấy [khung hình ở 0:00/0:03](android/cdn-start.png). Lần hai Activity mở trong 1.915 ms. [Khung hình thay đổi](android/cdn-motion.png) và [vòng chờ](android/cdn-buffer.png) xuất hiện khi bảng hướng dẫn toàn màn hình che điều khiển. MediaCodec ghi 640 × 360 xoay 90°. Chưa đo được thời gian tới khung đầu, chưa xác nhận tua tới mốc yêu cầu hoặc phát liên tục. Không thay đổi giao diện Zexen, không kiểm thử player của ứng dụng.
 
-### Phần chờ bàn giao
+### Kiểm chứng bổ sung với CDN thật
 
-Chưa chạy job riêng kiểm Range đầu và cuối trên CDN, chưa xác nhận server chấp nhận cặp tệp thật, chưa thử công bố và GET qua phiên thật. Chưa đo hai upload mới qua provider cùng luồng thứ ba, kiểm crash và dọn đúng tài sản thật hay đối soát delta credit sau phát. Cần quyền dùng secret tạm trong kho riêng và xác minh email Cloudinary cho thao tác cần khóa. Chưa tạo secret tạm. Giữ nguyên inventory để đối soát. Không dùng số đo replay thay chi phí thực cho dự báo Ngày 10–11.
+- Job riêng `52288487447` tại `c8ca7d5` dùng mã backend `aec0d85` và metadata của cặp tệp đã lưu. Ngày 28/12/2026 lúc 11:48 UTC, cả hai yêu cầu trên URL MP4 có `fl_original` đều trả HTTP 206 với tổng chiều dài 1.172.565 byte. Vùng đầu 0–1.048.575 nhận header sau 600,16 ms. Kiểm tra H.264, SDR và fast-start đạt sau 721,38 ms với video không tiếng 360 × 640 dài 3 giây. Vùng cuối 1.107.029–1.172.564 nhận header sau 38,56 ms. Tổng cộng đọc 1.114.112 byte.
+- Trong lượt này, quyền tải luôn đóng. Quyền phát mở riêng trong lúc đọc và được xác nhận đã đóng lúc 11:48:25 UTC. Các mốc trên đo từ runner, chưa bao gồm thời gian giải mã trên Android.
+
+### Tải và phục hồi với dịch vụ thật
+
+Ngày 28/12/2026, runner Ubuntu 24.04 chạy API tại `aec0d85`, thêm phép đo Go và điểm dừng ngay trước khi gửi RPC công bố. Dùng Supabase Zexen, Cloudinary Free và ba tài khoản thử với cùng cặp MP4/JPEG tổng hợp đã kiểm SHA-256. Không có ba nguồn video khác nhau. Các mã job dưới đây thuộc kho kiểm thử riêng.
+
+| Phép thử ở `3141152`, job `52293228557` | Bằng chứng |
+|---|---|
+| Hai người tải đồng thời | Hai GET xác nhận UPLOADING khi mới gửi 8.192 byte mỗi yêu cầu. Người thứ ba nhận 429 UPLOAD_BUSY. Hai lượt trả 201 PUBLISHED sau 2.186 và 2.521 ms tính từ khi gửi tiếp. Tổng 5.371 ms kể cả giữ luồng. |
+| Trạng thái và gửi lại | Hai chủ sở hữu GET 200, SUCCEEDED và PUBLISHED, đúng ID, không chờ dọn. Người khác GET 404. Hai replay đúng trả 200. Thay byte trả 422, thay caption trả 409, thêm part hoặc cắt cuối trả 400. |
+| Tải hỗn hợp | Health và ready cùng trả 200 trong 0,82 và 229,66 ms. Trong 33 RPC, thời gian tới header lớn nhất 940.836 µs. Cận trên p99 độ trễ lập lịch 41 µs từ histogram runtime. |
+| Bộ nhớ tiến trình API | Đỉnh RSS 21.052 KiB. Mẫu 100 ms đạt HeapAlloc 4.496.120 byte, HeapInuse 6.078.464 byte, StackInuse 524.288 byte, 14 goroutine, NumGC 4, PauseTotalNs tích lũy 225.109 ns từ đầu tiến trình, không có delta riêng cho hai luồng như ở phép thử replay. Đo từ lúc khởi động tới hết hai upload, không tính máy khách. |
+| Dừng sau provider | Khi hai luồng đã xong, người thứ ba gửi lại. SIGKILL chặn trước complete_upload. Sau restart, GET vẫn UPLOADING, replay trả 202 kèm Retry-After. Đã đóng cả hai cờ lúc 12:18:57 UTC. |
+| Dọn sau hạn giữ chỗ | Sau 250 giây, fail_upload kiểm token và ghi STALE_UPLOAD. GET xác nhận FAILED và đang chờ dọn. Đối chiếu loại, public ID theo request và token trong inventory, asset ID, version, bytes và kiểu upload với Admin API trước khi xóa theo asset ID. Tra cứu video và ảnh lần lượt trả 404 lúc 12:23:01 và 12:23:02 UTC. |
+| Đối soát SQL | Khớp đúng 1 request lỗi với 2 job theo tài khoản thử, loại, public ID và version. Đánh dấu DONE và resolved trong một câu lệnh. Đọc lại 2 SUCCEEDED với 2.392.590 byte và 4 lần gọi, 1 FAILED với 1.196.295 byte và 2 lần gọi, cả 3 resolved, 2 job DONE, 0 phiên ứng dụng mở. Giữ hai bản đã công bố và cặp cũ. |
+
+### Pixel 4 và chi phí
+
+- Đo riêng trên Pixel_4 API 29 qua ADB. Chạy trực tiếp gói `395b14a` bị timeout rồi IOException. APK `e78f491` mất 32.802 ms để chuẩn bị và hết hạn 45 giây. Bản `363fe52` dùng SurfaceView, kiểm chữ ký trên CI và SHA-256 khớp job `52292902125`. Cùng URL canonical, MediaPlayer báo chuẩn bị sau 5.782 ms, khung hình đầu 6.084 ms, tua đến 2.000 ms trong 596 ms. Có callback hoàn tất nhưng vị trí đọc lúc đó là 100 ms, không dùng số này làm bằng chứng phát liền mạch. Đã gỡ APK thử. Không thay APK Zexen.
+- Job `52292778811` dừng trước khi tải vì số đo đã đổi. Lúc 12:18:24 UTC, API báo 0,45/25 credit, 178.862.783 byte lưu trữ, 277.816.655 byte băng thông và 20 lượt xử lý. Giới hạn bổ sung 3.978.675 byte, 6 lần gọi. Sổ ứng dụng ghi thêm 3.588.885 byte và 6 lần gọi. Lúc 12:23:02 UTC, API báo 0,46 credit, 180.080.524 byte lưu trữ, cùng băng thông và 26 lượt xử lý. Job `52293228557` lỗi ở phép so sánh cuối với mốc 20, sau khi đã xác nhận xóa. Khối kết thúc thu hồi ba phiên.
+- Lúc 12:26:40 UTC, job chỉ đối soát `52294587039` thấy 29 lượt xử lý và dừng vì còn so sánh đúng 26. Tách số đo tài khoản khỏi số lần tải. Giữ kiểm tra trước khi mở, kiểm tra giới hạn sau khi đóng và lưu số đo thực tế. Không chạy lại ba lượt tải.
+- Job `52294882231` tại `ab75e2a` đạt, chỉ đối soát sau thử nghiệm. Lúc 12:28:29 UTC ghi nhận 0,46/25 credit, 180.080.524 byte lưu trữ, 277.816.655 byte băng thông và 29 lượt xử lý. Chênh lệch toàn tài khoản so với 12:18 là +0,01 credit, +1.217.741 byte lưu trữ và +9 lượt xử lý. Không quy ba lượt tăng thêm cho một thao tác cụ thể hoặc suy ra chi phí mỗi lượt xem từ số liệu cập nhật trễ. Đã xác nhận hai cờ false, TTL 60 giây. Gỡ 7 secret tạm, kiểm tra còn 0.
+
+### Bàn giao
+
+Đã kiểm chứng phạm vi PoC Ngày 9 với một mẫu, hai lượt công bố và một lượt lỗi trên runner. Dùng số đo trên cho Ngày 10–11 với giới hạn mẫu nêu trên. Có thể dùng lại bộ xác minh, adapter, inventory và GET cho Ngày 17–18. Phép dọn trên có bước SQL thủ công. Chưa có worker tự động. T03/G04 đầy đủ còn cần đo cùng feed và lexical, kiểm hủy, phát trong ứng dụng và luồng UI tích hợp. Chưa đo trên Render, chưa merge hoặc triển khai.

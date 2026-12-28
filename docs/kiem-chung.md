@@ -604,15 +604,15 @@ Giả định mỗi lượt đọc trọn video S byte, cộng 30% cho preload v
 
 ### Bằng chứng và quyết định theo gate
 
-Đối chiếu §7.2, §10, §11.1–11.3, H–J của nguồn phân tích v1.6 với [backlog](backlog.md). Giữ nguyên môi trường và phiên bản tại từng liên kết. Kiểm mới gồm phục hồi SQL, dashboard, lưu và đọc lại bản mã trên runner riêng và đối chiếu bản cài Pixel 4.
+Đối chiếu §7.2, §10, §11.1–11.3, H–J của nguồn phân tích v1.6 với [backlog](backlog.md). Giữ nguyên môi trường và phiên bản tại từng liên kết. Kiểm mới gồm phục hồi SQL, dashboard, lưu và đọc lại bản mã, hai lượt công bố cùng lexical trên runner riêng và đối chiếu bản cài Pixel 4.
 
 | Gate | Bằng chứng | Phần chờ và ảnh hưởng |
 |---|---|---|
-| G01 · Nguồn lực | [Dự toán còn lại](#quỹ-giờ-còn-lại) gồm dự phòng là 130–198,75 giờ. | Thiếu giờ công thực và quỹ đã chốt. Chưa cam kết 60 ngày. |
+| G01 · Nguồn lực | [Dự toán còn lại](#quỹ-giờ-còn-lại) gồm dự phòng là 130–198,75 giờ. | Thiếu giờ công thực và quỹ đã chốt. Giữ mục tiêu 60 ngày có điều kiện. |
 | G02 · Hạ tầng | [Go và Render Singapore](#triển-khai-và-bàn-giao), [API thật](#kiểm-tra-https-trên-dịch-vụ-thật), [tự triển khai và policy](#triển-khai-và-kiểm-tra-chính-sách-trên-render), [hạn mức](#đối-soát-hạn-mức). Đã provision, build và gọi dịch vụ trong gói hiện có. | Giữ stack cho PoC. Chưa khớp số liệu Cloudinary, chưa kiểm chứng trao đổi Google thật. Chưa phê duyệt mở rộng toàn bộ stack. |
 | G03 · T01/T10/T12 | [Quyền và bypass](#kết-quả-t01-t10-và-t12-trong-phạm-vi-poc) trên 6 bảng, anon 11/11 trả 401, JWT 11/11 trả 403. [Email thật](#kết-quả-kiểm-chứng) tranh lời mời trả 201/403, tài khoản ngoài bị chặn. [Google](#kiểm-chứng-t01-t10-và-t12) có 25 ca giả lập và collision SQL. [Pixel 4](#triển-khai-và-android) chỉ đến chọn tài khoản. | Chưa có Google ID token thật, exchange, nonce, auto-link, phiên đầu và đăng nhập lại. Còn kiểm IP proxy, refresh/logout/ban đồng thời và quyền toàn catalog ở Ngày 13–15/45/58. Không mở dữ liệu thật hay mời tester. |
-| G04 · T03/T10 | [Pixel 4 API 29](#pixel-4-android-10-api-29) chặn cờ PQ/HLG giả lập. [Cặp tệp SDR](#kiểm-chứng-với-dịch-vụ-thật) 1.172.565 + 22.588 byte, proxy ghi 1.196.295 byte. [Hai lượt công bố](#tải-và-phục-hồi-với-dịch-vụ-thật), [fast-start và hai Range 206](#kiểm-chứng-bổ-sung-với-cdn-thật), [tua 2.000 ms trong 596 ms](#pixel-4-và-chi-phí). | Một clip tổng hợp 3 giây, nhiều bước thử riêng, player thử ngoài ứng dụng. [Tải hỗn hợp](#hai-luồng-và-truy-vấn-vector) còn thiếu lượt tải mới cùng lexical trên host. Chưa mở rộng media. Hủy, restart, worker dọn và UI tích hợp chờ Ngày 17–20. Feed xuyên tầng và hiệu năng chờ Ngày 29/47. |
-| G05 · Ngân sách | [Tải mục tiêu](#tải-dự-kiến-và-quyền-nội-dung) 10 người × 21 ngày × 5 lượt, 50 clip. [Dự báo](#dự-báo-30-ngày-và-giới-hạn-mở-demo) 3–5 MB cho 5,041416–7,871416 credit, 15 MB cho 22,021416. SQL biệt lập cảnh báo từ 15, đóng khi đạt 20 thực hoặc dự báo >20, thiếu hoặc cũ cũng đóng. | Thiếu số đo kho clip đủ quyền, cache, avatar, retry và lưu lượng ngoài ứng dụng. Kiểm lại reservation, lease, pause và mở lại ở Ngày 16/44. Không cấp tải, phát hay seed. URL CDN công khai vẫn có thể tiêu quota. |
+| G04 · T03/T10 | [Pixel 4 API 29](#pixel-4-android-10-api-29) chặn cờ PQ/HLG giả lập. [Cặp tệp SDR](#kiểm-chứng-với-dịch-vụ-thật) 1.172.565 + 22.588 byte, proxy ghi 1.196.295 byte. [Hai lượt công bố](#tải-và-phục-hồi-với-dịch-vụ-thật), [fast-start và hai Range 206](#kiểm-chứng-bổ-sung-với-cdn-thật), [tua 2.000 ms trong 596 ms](#pixel-4-và-chi-phí). | Một clip tổng hợp 3 giây, nhiều bước thử riêng, player thử ngoài ứng dụng. [Hai upload cùng API và lexical](#hai-lượt-công-bố-cùng-lexical-trên-dịch-vụ-thật) đạt trên runner, lỗi đối soát cuối job. Chưa mở rộng media. Hủy, restart, worker dọn và UI tích hợp chờ Ngày 17–20. Feed xuyên tầng và hiệu năng chờ Ngày 29/47. |
+| G05 · Ngân sách | [Tải mục tiêu](#tải-dự-kiến-và-quyền-nội-dung) 10 người × 21 ngày × 5 lượt, 50 clip. [Dự báo sau tải](#hạn-mức-sau-tải-hỗn-hợp) 3–5 MB cho 6,183529–9,013529 credit, 15 MB cho 23,163529. SQL biệt lập cảnh báo từ 15, đóng khi đạt 20 thực hoặc dự báo >20, thiếu hoặc cũ cũng đóng. | Thiếu số đo kho clip đủ quyền, cache, avatar, retry và lưu lượng ngoài ứng dụng. Kiểm lại reservation, lease, pause và mở lại ở Ngày 16/44. Không cấp tải, phát hay seed. URL CDN công khai vẫn có thể tiêu quota. |
 | G09 · Phục hồi | [PoC mã hóa và kho riêng](#phục-hồi-danh-tính-và-đích-lưu) giữ hai loại danh tính trong cùng DB. Đã kiểm riêng việc lưu và đọc lại 20 MiB dữ liệu tổng hợp trên GitHub Private. | Thiếu môi trường nhập độc lập, bản sao thực, packet và bằng chứng phục hồi đầy đủ. Chưa cam kết RPO hoặc vận hành liên tục. |
 | G10 · T14 | [Build sạch và cache](#các-lượt-kiểm-tra-trên-cloud) 178,08 và 228,29 giây, khác bước build. [Chứng thư ổn định, APK không debug](#ký-và-cài-apk-demo). [Cài đè](#apk-sau-khi-sửa-webm) từ `abc6807` lên `87a2318`, v2/v3 và SHA-256 khớp trên Pixel 4 giả lập. | Chưa thử PR không tin cậy, Google thật, API 26 hoặc candidate cuối. Thanh trạng thái tối khó đọc từ lượt trước. Kiểm lại Ngày 48/56/58–60 và chốt vòng hỗ trợ trước phát hành. |
 
@@ -627,6 +627,24 @@ Giả định mỗi lượt đọc trọn video S byte, cộng 30% cho preload v
 - [Runner với Supabase và Cloudinary thật](#tải-và-phục-hồi-với-dịch-vụ-thật) ở `aec0d85` chưa có lexical. Hai lượt 201 sau 2.186/2.521 ms từ khi gửi tiếp, lượt thứ ba 429. Health/ready 0,82/229,66 ms, 33 RPC tối đa 940.836 µs tới header, RSS đỉnh 21.052 KiB. [Timeout riêng](#bằng-chứng-trên-cloud) trên mô phỏng đạt mốc kết nối 20,01 giây, idle 30,03 giây và tổng 180.003 ms. Chưa có phân vị đủ mẫu cho upload thật, delta GC cùng cửa sổ trên host hoặc deadline qua proxy Render.
 - [Exact cosine](#vector-và-truy-vấn) trên Supabase, pgvector 0.8.2, lọc còn 22/26 dòng tạm, đúng thứ tự kể cả đồng điểm, execution 2,430 ms một lượt. Dùng lại `lexical-fnv1a-v1-768` và chỉ nhận READY đúng contract, vector hữu hạn khác zero. Chưa đo feed, quyền thật hay chất lượng xếp hạng G07.
 
+### Hai lượt công bố cùng lexical trên dịch vụ thật
+
+Kho Private, nhánh `poc/tai-cung-vector`, commit `90fd1a1`, lượt `52315795223`, job `161797605405`. Ubuntu 24.04, Go 1.24.13, nguồn API `d5d4d60` đã kiểm SHA và module. Thêm bộ đo trong bản biên dịch trên runner. Supabase Auth, RPC, Cloudinary và CDN thật. Client Python mô phỏng hai người gửi cùng cặp SDR tổng hợp từ PoC trước, kiểm byte và SHA-256 bản gốc. Không deploy lên Render.
+
+**Hai lượt công bố đạt, job thất bại khi kiểm quota sau tải.** Hai tài khoản email đăng ký 201. Giữ mỗi kết nối sau 8.192 byte đến khi cả hai cùng UPLOADING, sau đó gửi tiếp 32 KiB mỗi 25 ms. Hoàn thành 12 lần gọi health và 12 lần Embed 768 chiều trong tiến trình API trước khi hai client nhận xong phản hồi. Hai lượt 201 PUBLISHED sau 2.901 và 3.057 ms tính từ lúc gửi tiếp. Tổng cửa sổ gồm chờ và thăm dò là 9.335 ms. Chủ sở hữu đọc đúng trạng thái SUCCEEDED, PUBLISHED, không chờ dọn ở cả hai lượt. Đọc chéo trả 404.
+
+| Phép đo | Số mẫu | p50 | p95 | Tối đa |
+|---|---:|---:|---:|---:|
+| Health (µs) | 12 | 744 | 944 | 944 |
+| Lexical (ns) | 12 | 38.101 | 107.220 | 107.220 |
+| RPC tới header (µs) | 23 | 1.020.317 | 1.083.524 | 1.089.369 |
+| Upload tới header (µs) | 4 | 844.423 | 4.007.805 | 4.007.805 |
+| Range tới header (µs) | 2 | 103.903 | 125.636 | 125.636 |
+
+- Health đầu 1.113 µs, ready 200 trong 1.050,99 ms. Độ trễ lập lịch có 691 mẫu, cận trên p95 là 14,336 µs. Không thấy lỗi vận chuyển. Mẫu nhỏ, p50 lấy trung vị dưới và p95 lấy hạng làm tròn lên. Các mốc tới header bao gồm lúc chờ gửi thân request. Không suy ra phân vị ổn định hoặc deadline qua proxy.
+- RSS cao nhất từ khi mở tiến trình là 20.272 KiB. Lấy mẫu mỗi 50 ms trong cửa sổ tải, đỉnh HeapAlloc 4.427.584 byte, HeapInuse 5.857.280, StackInuse 491.520, NumGC 5, PauseTotalNs 183.413 ns. Tăng 3 GC và 110.076 ns dừng. Goroutine đầu/cuối 3/3, tối đa 16. Chưa kiểm rò khi hủy hay tải dài.
+- SQL Editor ngày 28/12/2026 lúc 14:21:55 UTC có 2 video đã công bố, hai quyền đóng, 0 phiên hoạt động, 0 lượt đang tải. Cấp 2.652.450 byte và 4 lần gọi cho phép đo. Lúc 14:32:25, sổ tăng từ 4.785.180 lên 7.177.770 byte và từ 8 lên 12 đơn vị, đúng 2 × 1.196.295 byte. Có 4 video đã công bố, 0 lượt đang tải, 0 phiên hoạt động và hai quyền đóng. Lúc 14:32:44, đối chiếu riêng hai lời mời đã dùng thấy 2 phiên ứng dụng đã thu hồi và 2 lượt SUCCEEDED khớp video PUBLISHED, đúng cỡ MP4/JPEG. Giữ hai bản thử theo quyết định chủ dự án.
+
 ### Đối soát hạn mức
 
 Đọc dashboard khoảng 19:51–19:56 và kiểm lại Google sau 20:01 ngày 28/12/2026 giờ Việt Nam. Chỉ ghi số tổng hợp. Không thêm thẻ, bật thanh toán, nâng gói hoặc tạo dự án.
@@ -636,9 +654,24 @@ Giả định mỗi lượt đọc trọn video S byte, cộng 30% cho preload v
 | GitHub Billing và Payment information | Pro giảm còn 0 USD/tháng, chưa thêm phương thức thanh toán. Tháng 12, Actions hiển thị phải trả 0 USD, compute dùng 0,17/18 USD, storage hiển thị 0/2 GB có thể làm tròn. [Dự trù CI](#render-supabase-và-actions) gồm 1.980 phút public, 99 phút private tương đương 0,594 USD trong allowance, tổng compute giả định 0,764/18 USD nếu cùng kỳ và usage khác giữ nguyên. |
 | Render Billing | Hobby, không có thẻ, dự toán 0 USD. Free dùng 637,42/750 giờ, pipeline 16/500 phút, outbound 72 MB/5 GB gồm 55 MB do dịch vụ khởi tạo và 17 MB HTTP. Còn 112,58 giờ dùng chung trong kỳ, chưa bảo đảm đủ 3 tuần. |
 | Supabase Projects và Billing | Free giới hạn trong gói, chưa có hóa đơn. Tổng quan hiển thị DB 28/500 MB, egress 0,05/5 GB, 8/50.000 MAU. New project báo đã chạm trần 2 dự án. Không đụng dự án khác. |
-| Cloudinary Home và Usage Reports | Free, giao diện 30 ngày ghi 0,16/25 credit, 161,43 MB storage, 0 KB bandwidth, 0 transformation. Khác [API 12:28:29 UTC](#pixel-4-và-chi-phí) ghi 0,46 credit và 29 lượt xử lý. Kiểm lại lúc khoảng 20:56, báo cáo 7 ngày hiển thị từ 21 đến 27/12, chưa bao gồm ngày tải 28/12. Chưa quy được toàn bộ chênh lệch về kỳ đo. Giữ nền dự toán 0,486897179 một lần, chưa dùng làm review mới. |
+| Cloudinary Home và Usage Reports | Free, giao diện 30 ngày ghi 0,16/25 credit, 161,43 MB storage, 0 KB bandwidth, 0 transformation. Khác [API 12:28:29 UTC](#pixel-4-và-chi-phí) ghi 0,46 credit và 29 lượt xử lý. Kiểm lại lúc khoảng 20:56, báo cáo 7 ngày hiển thị từ 21 đến 27/12, chưa bao gồm ngày tải 28/12. Chưa quy được toàn bộ chênh lệch về kỳ đo. Đã thay nền dự toán cũ bằng [số liệu sau tải](#hạn-mức-sau-tải-hỗn-hợp). |
 | Google Cloud và Auth Platform | Billing của Zexen xác nhận không liên kết tài khoản thanh toán. Audience hiển thị External, Testing, 0 người dùng thử và 0 người dùng khác trên trần 100, khớp [Ngày 6](#môi-trường). Chưa dùng tài khoản Google để đăng nhập ứng dụng. |
 | Xác nhận cũ | [Điều kiện không thẻ](#hạn-mức-bàn-giao-cho-ngày-10) của Supabase và xác nhận chủ tài khoản Cloudinary từ Ngày 2. Chưa xác minh lại riêng hai trường phương thức thanh toán này trong phiên. |
+
+### Hạn mức sau tải hỗn hợp
+
+Cloudinary Free 25 credit, API toàn tài khoản, 28/12/2026. Lượt đọc lại `52316354590`, job `161799512202`, commit `e507c54` chỉ GET usage, HTTP 200. Không gửi thêm media, không chạy lại job tải.
+
+| UTC | Credit | Storage (byte) | Bandwidth (byte) | Xử lý |
+|---|---:|---:|---:|---:|
+| 14:31:41 trước tải | 0,46 | 181.253.089 | 277.816.655 | 32 |
+| 14:32:17 sau đóng | 1,51 | 181.253.089 | 1.411.757.260 | 34 |
+| 14:34:04 đọc lại | 1,52 | 181.253.089 | 1.411.757.260 | 36 |
+
+- Lượt cuối báo 1.453 request, 70 tài sản, `last_updated` 27/12. Giữ cách tính cửa sổ 30 ngày có điểm cuối 00:00 UTC 28/12. Các bộ đếm vẫn thay đổi trong ngày. Mốc sau tải vượt chặn riêng của phép thử (dưới 1 credit, tối đa 300.000.000 byte băng thông). Job dừng ở kiểm tra credit sau khi đóng quyền, khối kết thúc thu hồi phiên. Số tăng 1.133.940.605 byte băng thông toàn tài khoản chưa giải thích được bằng hai lượt tải. Storage hiển thị chưa đổi. Không gán chênh lệch cho Zexen hay suy ra chi phí một lượt xem.
+- Tính lại [kịch bản 30 ngày](#dự-báo-30-ngày-và-giới-hạn-mở-demo) với nền lớn hơn giữa 1,52 và (181.253.089 + 1.411.757.260)/10⁹ + 36/1.000 = 1,629010349 credit, thay nền cũ đúng một lần. Clip mẫu, 3 MB, 5 MB, 15 MB lần lượt cho 3,597708, 6,183529, 9,013529 và 23,163529 credit. Đây là giả định tĩnh, chưa bảo đảm phần dùng chung, độ trễ cập nhật hoặc delta chưa phản ánh. Mức 15 MB vượt 20. Chưa cấp ngân sách cho bất kỳ kịch bản nào.
+- Ghi qua RPC bản đo mới nhất cùng dự báo 5 MB và `reconciled=false` thay bản trước tải. Đọc lại 14:35:16 UTC xác nhận 1,52 thực, 9,013529 dự báo, cả hai cờ false, còn 0 byte, 0 lần gọi và 0 phiên ứng dụng hoạt động. Chỉ xem xét mở lại sau khi khớp đúng kỳ, phân tách lưu lượng và tính phần phát sinh chưa được phản ánh.
+- Trước thử, Supabase Free hiển thị 28/500 MB, egress 0,05/5 GB, 11/50.000 MAU. GitHub Pro tháng 12 trước và sau là 0,18 rồi 0,20/18 USD compute, storage hiển thị 0/2 GB. Hai job 84 và 5 giây, làm tròn 2 + 1 phút Linux x64 tương đương 0,018 USD trong gói, không lưu artifact. Actions hiển thị 1,60 USD được bù đủ, phải trả 0 USD. Cộng dự trù 99 phút private còn lại vào mức dùng chung mới cho 0,794/18 USD nếu cùng kỳ. Đã gỡ 7 secret tạm, API kho riêng trả 0 secret và mỗi workflow chỉ chạy một lần.
 
 ### Phục hồi danh tính và đích lưu
 
@@ -663,7 +696,7 @@ Chủ dự án xác nhận chưa có số liệu. Giờ công thực lũy kế, 
 
 | Gói | Tái dùng và việc còn lại | Giờ ước lượng |
 |---|---|---:|
-| P0–P1 | Đối soát quota và đo lại tải hỗn hợp 1–2, Google thật và collision 1–3, kiểm phục hồi biệt lập 2–3 khi có đầu vào | 4–8 |
+| P0–P1 | Đối chiếu băng thông bất thường khi có báo cáo cùng kỳ 1–2, Google thật và collision 1–3, kiểm phục hồi biệt lập 2–3 khi có đầu vào | 4–8 |
 | P2 | Đã có migration 001–008, biên JSON, RPC và policy. Hoàn chỉnh catalog, grants, DTO và hợp đồng lỗi | 6–10 |
 | P3 | Dùng lại guard, binding, export, proxy và validator. Phiên và cách ly tài khoản 5–7, upload bền vững, hủy và dọn 8–12, feed cơ bản, snapshot, player và tích hợp 10–15 | 23–34 |
 | P4 | Social và comment 11–16, profile, avatar, quản lý video và search 12–17, worker và cá nhân hóa từ Embed 9–13, admin, xóa và vận hành định kỳ 7–11 | 39–57 |
@@ -679,8 +712,8 @@ Nếu khép được mốc này, Ngày 12–60 còn 49 ngày. Tính cả việc 
 | Trung điểm 164,375 giờ | Thiếu 66,375 | Thiếu 41,875 | Thiếu 17,375 |
 | Cao 198,75 giờ | Thiếu 100,75 | Thiếu 76,25 | Thiếu 51,75 |
 
-Đề xuất giữ mục tiêu có điều kiện. Với 49 ngày cần bình quân ít nhất 2,66 giờ/ngày ở đầu thấp, 3,36 giờ ở trung điểm hoặc 4,06 giờ ở đầu cao khi làm tròn lên đến 0,01 giờ. Nếu giữ trần 3 giờ, phương án trung điểm cần thêm 6 ngày công, đầu cao thêm 18 ngày. Đây là phương án để chủ dự án quyết định, chưa đổi lịch, cắt MUST hay lấy ngày social/search bù cho feed. Giờ vận hành sau mở thử tính riêng bằng 3 tuần × lượt kiểm mỗi tuần × thời gian thực đo mỗi lượt, cộng sự cố và yêu cầu dữ liệu.
+**Chủ dự án giữ 60 ngày là mục tiêu có điều kiện.** Với 49 ngày cần bình quân ít nhất 2,66 giờ/ngày ở đầu thấp, 3,36 giờ ở trung điểm hoặc 4,06 giờ ở đầu cao khi làm tròn lên đến 0,01 giờ. Nếu giữ trần 3 giờ, phương án trung điểm cần thêm 6 ngày công, đầu cao thêm 18 ngày. Chưa duyệt kéo dài lịch, cắt MUST hay lấy ngày social/search bù cho feed. Giờ vận hành sau mở thử tính riêng bằng 3 tuần × lượt kiểm mỗi tuần × thời gian thực đo mỗi lượt, cộng sự cố và yêu cầu dữ liệu.
 
 **Bàn giao có điều kiện cho Ngày 12–30.** Chủ dự án tạm hoãn Google và chưa chốt giờ/ngày. Lúc 20:57, ADB xác nhận Pixel_4 đang chạy bản 1.0 (2), min 26, target 35, SHA-256 của base.apk khớp [APK ký 87a2318](#apk-sau-khi-sửa-webm). Không mở đăng nhập hoặc sửa giao diện.
 
-Khi có tài khoản thử được phép, kiểm đăng nhập và collision Google. Đối soát usage cùng kỳ trước phép đo hai upload mới cùng API/lexical. Giữ G09 chờ khi chưa có đích phục hồi độc lập. Không yêu cầu diễn tập đầy đủ hoặc chạy feed trước lịch để khép bước đánh giá PoC. Chưa mở tester, chưa chuyển ngày.
+Khi có tài khoản thử được phép, kiểm đăng nhập và collision Google. Đã đo hai upload cùng API/lexical trên runner. Đối chiếu lại băng thông toàn tài khoản khi có báo cáo bao gồm ngày 28/12, tiếp tục đóng tải và phát. Giữ G09 chờ khi chưa có đích phục hồi độc lập. Không yêu cầu diễn tập đầy đủ hoặc chạy feed trước lịch để khép bước đánh giá PoC. Chưa mở tester, chưa chuyển ngày.

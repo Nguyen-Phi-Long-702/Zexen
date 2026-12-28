@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -135,6 +136,7 @@ func TestGoogle(t *testing.T) {
 	}{
 		{"new", googleNotice, true, 201, 1},
 		{"login", "", false, 200, 1},
+		{"limited", "", false, 429, 0},
 		{"stale", "", false, 403, 1},
 		{"stale", "old", false, 403, 1},
 		{"stale", googleNotice, false, 200, 1},
@@ -206,7 +208,22 @@ func TestGoogle(t *testing.T) {
 			}
 			data, _ := json.Marshal(body)
 			h := google(f.cfg, limiter, fetch)
-			if tc.mode == "race" {
+			switch tc.mode {
+			case "limited":
+				for range 5 {
+					limiter.ReserveLogin("other", func() string { return "google:" + hash(googleSub) })
+				}
+				resp := send(h, string(data))
+				if resp.Code != 429 || resp.Header().Get("Retry-After") == "" || f.consumed.Load() {
+					t.Fatal("subject limit consumed challenge")
+				}
+				ip := middleware.PeerIP(httptest.NewRequest("POST", "/", nil))
+				for range 5 {
+					if limiter.ReserveLogin(ip, func() string { return "email:other" }) != 0 {
+						t.Fatal("partial IP debit")
+					}
+				}
+			case "race":
 				ch := make(chan int, 2)
 				for range 2 {
 					go func() { ch <- send(h, string(data)).Code }()
@@ -215,7 +232,7 @@ func TestGoogle(t *testing.T) {
 				if min(x, y) != 200 || max(x, y) != 401 {
 					t.Fatalf("race: %d %d", x, y)
 				}
-			} else {
+			default:
 				resp := send(h, string(data))
 				if resp.Code != tc.status || strings.Contains(resp.Body.String(), c.Nonce) ||
 					(tc.status >= 400 && (f.opened.Load() != 0 || strings.Contains(resp.Body.String(), "fixture-refresh"))) {

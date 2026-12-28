@@ -328,3 +328,24 @@ func TestGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthKeysAcrossPeers(t *testing.T) {
+	for _, registration := range []bool{true, false} {
+		limit, data, want, mode := 5, "{"+credentials+"}", 401, "bad"
+		if registration {
+			limit, data, want, mode = 3, signup, 403, "expired"
+		}
+		f := fake(t, mode)
+		h := Email(f.cfg, middleware.NewLimiter(), registration)
+		for i := 0; i <= limit; i++ {
+			r := httptest.NewRequest("POST", "/", strings.NewReader(data))
+			r.RemoteAddr = fmt.Sprintf("192.0.2.%d:5000", i+1)
+			w := httptest.NewRecorder()
+			h(recorder{w}, r)
+			if i < limit && w.Code != want || i == limit && (w.Code != 429 || w.Header().Get("Retry-After") == "") {
+				t.Fatal("identifier or invitation quota")
+			}
+			data = strings.Replace(data, " Test@Example.invalid ", "test@example.invalid", 1)
+		}
+	}
+}

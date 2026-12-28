@@ -205,7 +205,9 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
                             Text("Thay đổi về dữ liệu", fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
                             Text("Hãy đọc phiên bản mới và đăng nhập lại để tiếp tục.", color = muted)
                         } else {
-                            LoginArt()
+                            if (WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) == 0) {
+                                LoginArt()
+                            }
                             Text("Đăng nhập", fontSize = 34.sp, lineHeight = 41.sp,
                                 fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
                         }

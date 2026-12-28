@@ -68,6 +68,7 @@ begin
                 to_regprocedure('public.finish_cleanup(uuid,uuid,text,bigint,text,int)'),
                 to_regprocedure('public.retry_cleanup(uuid,uuid,uuid,text,timestamptz,boolean)'),
                 to_regprocedure('public.claim_embedding()'),
+                to_regprocedure('public.finish_embedding(uuid,uuid,text,jsonb)'),
                 to_regprocedure('public.read_videos(uuid,uuid,uuid,uuid,text,int,timestamptz,uuid)'),
                 to_regprocedure('public.change_video(uuid,uuid,uuid,text,boolean,uuid)'),
                 to_regprocedure('public.complete_upload(uuid,uuid,uuid,uuid,jsonb)'),

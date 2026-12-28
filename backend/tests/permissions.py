@@ -75,6 +75,7 @@ try:
             "refresh_app_session": ["session_id"],
             "claim_cleanup": [],
             "claim_embedding": [],
+            "finish_embedding": ["id","token","contract","vector"],
             "read_videos": ["actor","session","owner","video","filter","limit","before","last"],
             "change_video": ["actor","session","video","action","hidden","checked"],
             "check_cleanup": ["id","token","key","version"],

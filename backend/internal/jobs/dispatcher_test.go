@@ -125,6 +125,7 @@ func TestCoalesceAndLimits(t *testing.T) {
 			}
 		}))
 		d := New(config.Config{URL:s.URL,Key:"test"})
+		d.embed = nil
 		d.Trigger(admin)
 		select {
 		case <-started:
@@ -149,6 +150,38 @@ func TestCoalesceAndLimits(t *testing.T) {
 	}
 }
 
+func TestLocalVector(t *testing.T) {
+	var finished atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/rest/v1/rpc/claim_embedding":
+			_ = json.NewEncoder(w).Encode(job{ID: fixture, Token: fixture, Caption: "!!!"})
+		case "/rest/v1/rpc/finish_embedding":
+			var result struct {
+				Vector []float32 `json:"p_vector"`
+				Contract string `json:"p_contract"`
+			}
+			if json.NewDecoder(r.Body).Decode(&result) != nil || result.Vector != nil || result.Contract != "lexical-fnv1a-v1-768" {
+				t.Error("empty caption must defer")
+			}
+			finished.Add(1)
+			_, _ = io.WriteString(w, "true")
+		default:
+			_, _ = io.WriteString(w, "null")
+		}
+	}))
+	defer s.Close()
+	d := New(config.Config{URL: s.URL, Key: "test"})
+	if len(d.embed(context.Background(), job{Hashtags: []string{"mèo"}})) != 768 {
+		t.Fatal("missing vector")
+	}
+	d.Trigger(false)
+	d.wg.Wait()
+	if finished.Load() != 5 {
+		t.Fatal("unbounded or truncated batch")
+	}
+}
+
 func TestStopEmbedding(t *testing.T) {
 	started := make(chan struct{})
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
@@ -161,14 +194,15 @@ func TestStopEmbedding(t *testing.T) {
 	defer s.Close()
 	d:=New(config.Config{URL:s.URL,Key:"test"})
 	var joined atomic.Bool
-	d.embed=func(ctx context.Context,id,token string) {
+	d.embed=func(ctx context.Context,j job) []float32 {
 		deadline,ok:=ctx.Deadline()
-		if !ok || time.Until(deadline)>15*time.Second || id!=fixture || token!=fixture {
+		if !ok || time.Until(deadline)>15*time.Second || j.ID!=fixture || j.Token!=fixture {
 			t.Error("embedding lease")
 		}
 		close(started)
 		<-ctx.Done()
 		joined.Store(true)
+		return nil
 	}
 	d.Trigger(false)
 	select {

@@ -155,6 +155,48 @@ begin
             hold text;
             second_hold text;
         begin
+            declare
+                task jsonb;
+                key uuid;
+                contract text:='lexical-fnv1a-v1-768';
+                unit jsonb:=to_jsonb(array[1]||array_fill(0,array[767]));
+            begin
+                insert into public.likes(user_id,video_id) values(other,vid);
+                for i in 1..4 loop
+                    task:=public.claim_embedding();
+                    key:=(task->>'token')::uuid;
+                    if task->>'id' is distinct from vid::text or key is null
+                        or public.finish_embedding(vid,gen_random_uuid(),contract,unit)
+                        then raise exception 'embedding lease'; end if;
+                    if i=1 then
+                        update public.videos set embedding_lease_until=now()-interval '1 second' where id=vid;
+                        if public.finish_embedding(vid,key,contract,unit) then raise exception 'expired'; end if;
+                        perform public.claim_embedding();
+                    else
+                        perform public.finish_embedding(vid,key,case when i=2 then 'old' else contract end,
+                            case i when 2 then unit when 3 then to_jsonb(array_fill(0,array[768])) else null end);
+                    end if;
+                    if i<4 and not exists(select from public.videos where id=vid and embedding_next_retry_at>now())
+                        then raise exception 'no backoff'; end if;
+                    update public.videos set embedding_next_retry_at=null where id=vid;
+                end loop;
+                if not exists(select from public.videos x where id=vid and embedding_status='FAILED'
+                    and embedding_attempts=4 and public.visible_video(x,other)) then raise exception 'failed vector'; end if;
+                update public.videos set embedding_status='PENDING',embedding_attempts=0 where id=vid;
+                insert into public.user_profiles(user_id,profile_dirty) values(other,false)
+                    on conflict(user_id) do update set profile_dirty=false;
+                key:=(public.claim_embedding()->>'token')::uuid;
+                perform public.finish_embedding(vid,key,contract,unit);
+                if not exists(select from public.videos where id=vid and embedding_status='READY')
+                    or not exists(select from public.user_profiles where user_id=other and profile_dirty)
+                    then raise exception 'missing READY invalidation'; end if;
+                update public.user_profiles set profile_dirty=false where user_id=other;
+                update public.users set is_banned=true where id=u;
+                if not exists(select from public.user_profiles where user_id=other and profile_dirty)
+                    then raise exception 'missing ban invalidation'; end if;
+                raise exception sqlstate 'ZX015';
+            exception when sqlstate 'ZX015' then null;
+            end;
             if public.change_video(other,other_session,vid,'DELETE',null,null)->>'code' is distinct from 'NOT_FOUND'
                 or public.change_video(other,other_session,vid,'MODERATION',true,null)->>'code' is distinct from 'NOT_FOUND'
                 or public.read_videos(other,other_session,u,null,null,10,null,null)#>>'{items,0,id}' is distinct from vid::text

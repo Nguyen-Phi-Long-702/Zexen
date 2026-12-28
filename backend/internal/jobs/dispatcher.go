@@ -8,6 +8,7 @@ import (
 
 	"zexen/internal/config"
 	"zexen/internal/lib/cloudinary"
+	"zexen/internal/lib/lexical"
 	"zexen/internal/lib/supabase"
 )
 
@@ -18,11 +19,16 @@ type Dispatcher struct {
 	closed bool
 	cancel context.CancelFunc
 	wg sync.WaitGroup
-	embed func(context.Context, string, string)
+	embed func(context.Context, job) []float32
 }
 
 func New(cfg config.Config) *Dispatcher {
-	return &Dispatcher{cfg: cfg}
+	return &Dispatcher{cfg: cfg, embed: func(ctx context.Context, j job) []float32 {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return lexical.Embed(j.Caption, j.Hashtags)
+	}}
 }
 
 func (d *Dispatcher) Trigger(admin bool) {
@@ -47,16 +53,18 @@ func (d *Dispatcher) Trigger(admin bool) {
 			limit = 20
 		}
 		cleanup, embedding := true, d.embed != nil
-		for i := 0; i < limit && ctx.Err() == nil && (cleanup || embedding); i++ {
+		for limit > 0 && ctx.Err() == nil && (cleanup || embedding) {
 			if cleanup {
 				cleanup = d.step(ctx, "claim_cleanup")
-			}
-			if embedding && ctx.Err() == nil {
-				i++
-				if i >= limit {
-					return
+				if cleanup {
+					limit--
 				}
+			}
+			if embedding && limit > 0 && ctx.Err() == nil {
 				embedding = d.step(ctx, "claim_embedding")
+				if embedding {
+					limit--
+				}
 			}
 		}
 	}()
@@ -73,6 +81,8 @@ func (d *Dispatcher) Close() {
 }
 
 type job struct {
+	Caption string `json:"caption"`
+	Hashtags []string `json:"hashtags"`
 	ID string `json:"id"`
 	Token string `json:"token"`
 	Key string `json:"key"`
@@ -99,8 +109,14 @@ func (d *Dispatcher) step(parent context.Context, name string) bool {
 	if name=="claim_embedding" {
 		task, stop := context.WithTimeout(ctx,15*time.Second)
 		defer stop()
-		d.embed(task,j.ID,j.Token)
-		return true
+		vector := d.embed(task, *j)
+		if task.Err() != nil {
+			vector = nil
+		}
+		var ok bool
+		return rpc("finish_embedding", map[string]any{
+			"p_id":j.ID, "p_token":j.Token, "p_contract":lexical.Contract, "p_vector":vector,
+		}, &ok) && ok
 	}
 	args := map[string]any{"p_id":j.ID,"p_token":j.Token,"p_key":j.Key,"p_version":j.Version}
 	check := func(version int64) bool {

@@ -28,6 +28,6 @@ class NetworkModuleTest {
                 .build()
         }.build()
         val api = NetworkModule.healthApi(NetworkModule.retrofit(fake))
-        assertEquals("ok", api.health().status)
+        assertEquals("ok", api.health().body()!!.status)
     }
 }

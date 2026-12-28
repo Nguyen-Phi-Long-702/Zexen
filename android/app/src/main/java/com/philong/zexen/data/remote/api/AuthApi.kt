@@ -64,7 +64,19 @@ class AuthResponse(
     @SerialName("email_ownership_verified") val verified: Boolean = false
 )
 
+@Serializable
+class RefreshRequest(
+    @SerialName("session_id") val id: String,
+    @SerialName("refresh_token") val refresh: String
+)
+
 interface AuthApi {
+    @POST("auth/refresh")
+    suspend fun refresh(@Body request: RefreshRequest): Response<AuthResponse>
+
+    @POST("auth/logout")
+    suspend fun logout(@retrofit2.http.Header("Authorization") bearer: String): Response<Unit>
+
     @POST("auth/challenge")
     suspend fun challenge(): Response<Challenge>
 

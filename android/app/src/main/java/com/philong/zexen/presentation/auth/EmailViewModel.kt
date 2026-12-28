@@ -148,6 +148,7 @@ class EmailViewModel @Inject constructor(
         val before = current.value
         val stamp = sessions.generation
         if (before.busy || before.blocked || sessions.signedIn.value != null || startup.value != 200) return
+        if (before.needsNotice && before.googleName == null) return
         val register = before.googleName != null && !before.needsNotice
         val consent = register || before.needsNotice
         if (consent && !noticeMatches(accepted, packagedNotice)) return
@@ -159,6 +160,8 @@ class EmailViewModel @Inject constructor(
         try {
             val start = SystemClock.elapsedRealtime()
             val response = api.challenge()
+            job.ensureActive()
+            if (stamp != sessions.generation) return
             val challenge = response.body()
             if (challenge == null || challenge.ttl != 600 || challenge.nonce.isBlank() || challenge.id.isBlank()) {
                 response.problem()
@@ -207,21 +210,28 @@ class EmailViewModel @Inject constructor(
                 else -> current.value = before.copy(error = failure(result, register, retry))
             }
         } catch (_: GetCredentialCancellationException) {
+            job.ensureActive()
             current.value = before.copy(error = null)
         } catch (_: NoCredentialException) {
+            job.ensureActive()
             current.value = before.copy(error = "Chưa có tài khoản Google. Hãy thêm tài khoản trên thiết bị rồi thử lại.")
         } catch (_: GetCredentialException) {
+            job.ensureActive()
             current.value = before.copy(error = "Không thể mở đăng nhập Google. Hãy kiểm tra dịch vụ Google Play.")
         } catch (_: GoogleIdTokenParsingException) {
+            job.ensureActive()
             current.value = before.copy(error = retry)
         } catch (_: IOException) {
+            job.ensureActive()
             current.value = before.copy(error = "Hãy kiểm tra kết nối và thử lại với Google.")
         } catch (_: IllegalArgumentException) {
+            job.ensureActive()
             current.value = before.copy(error = retry)
         } finally {
             if (submitting === job) {
                 submitting = null
-                if (current.value.busy) current.value = before
+                if (sessions.signedIn.value != null) clearSelection()
+                else if (current.value.busy) current.value = before
             }
         }
     }

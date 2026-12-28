@@ -71,13 +71,13 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
     var accepted by remember(register, google, state.needsNotice, state.blocked) { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var invitation by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
+    var invitation by remember(google) { mutableStateOf("") }
+    var username by remember(google) { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val compact = LocalConfiguration.current.screenWidthDp < 365
     val login = !register && !state.needsNotice
-    val version = packagedNotice.takeIf { read && accepted && !state.blocked }
+    val version = packagedNotice.takeIf { read && accepted && !state.blocked && noticeParagraphs.isNotEmpty() }
     val title = when {
         notice -> "Dữ liệu và quyền riêng tư"
         help -> "Hỗ trợ tài khoản"
@@ -93,8 +93,10 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
         if (activity == null) return
         focus.clearFocus()
         password = ""
-        scope.launch {
-            model.google(invitation.takeIf { register }, username.takeIf { register }, consent) {
+        val code = invitation.takeIf { register }
+        val handle = username.takeIf { register }
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            model.google(code, handle, consent) {
                 selectGoogleAccount(activity, it)
             }
         }
@@ -102,7 +104,7 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
 
     fun switchForm(toRegister: Boolean) {
         focus.clearFocus()
-        model.clear()
+        if (!state.busy) model.clear()
         email = ""
         password = ""
         invitation = ""
@@ -176,8 +178,8 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
                 Spacer(Modifier.width(48.dp))
             }
         }
-        if (state.busy) TextButton({ back() }, Modifier.fillMaxWidth()) { Text("Hủy") }
-        key(title) {
+        if (state.busy) TextButton({ back() }, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) { Text("Hủy") }
+        key(title, notice, state.blocked) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(horizontal = if (compact) 16.dp else if (title.isEmpty()) 24.dp else 20.dp)
@@ -347,14 +349,9 @@ private fun Notice() {
         Text("Chưa có thông báo được duyệt trong bản này. $UPDATE")
         return
     }
-    Text("Bản mô phỏng · $version", color = muted)
+    Text("Phiên bản $version", color = muted)
     Text("Dữ liệu của bạn", fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
-    Text("Chỉ dành cho người trên 18 tuổi được mời tại Việt Nam. Chỉ nhập dữ liệu giả. Bản thử này mô phỏng đăng nhập, không kết nối dịch vụ.")
-    Text("Dự kiến Render và Supabase tại Singapore xử lý thông tin đăng nhập, hồ sơ và phiên tối đa 7 ngày. Google cung cấp mã định danh và email khi đăng nhập qua Google. Máy chủ ghi phiên bản và thời điểm đồng ý.")
-    Text("Video, ảnh, chú thích, bình luận và tương tác dùng để hiển thị, gợi ý và xử lý vi phạm. Chỉ đăng nội dung và âm thanh bạn có quyền chia sẻ. Cần sự đồng ý của người xuất hiện.")
-    Text("Tệp trên CDN công khai của Cloudinary có thể bị tải và chia sẻ. Ẩn hoặc xóa không thu hồi ngay bản đã tải hoặc lưu đệm. Vùng và giới hạn dịch vụ chưa chốt. Chưa mở đăng video.")
-    Text("Thời gian lưu dự kiến", fontWeight = FontWeight.SemiBold)
-    Text("Giữ sự kiện xem chi tiết 90 ngày hoặc xóa sớm khi xóa tài khoản. Sổ lượt xem theo ngày gắn với tài khoản và video. Giữ nhật ký quản trị đã lược dữ liệu nhạy cảm 90 ngày, bản sao mã hóa tối đa 7 ngày và dấu xóa ít nhất 30 ngày sau khi mọi bản sao có thể phục hồi hết hạn. Xóa ở nhà cung cấp có thể mất thêm thời gian.")
+    noticeParagraphs.forEach { Text(it) }
     Support()
 }
 
@@ -363,9 +360,9 @@ private fun Support() {
     val activity = LocalActivity.current
     var unavailable by remember { mutableStateOf(false) }
     Text("Đăng nhập bằng email", fontWeight = FontWeight.SemiBold)
-    Text("Zexen chưa xác minh quyền sở hữu email. Chỉ địa chỉ email không đủ để lấy lại tài khoản. Hãy đăng nhập bằng phương thức đã được duyệt.")
+    Text("Zexen chưa xác minh quyền sở hữu email. Chỉ địa chỉ email không đủ để lấy lại tài khoản. Hãy đăng nhập bằng phương thức đã được duyệt. Nếu mất quyền truy cập Google, hãy khôi phục tài khoản qua Google.")
     Text("Khôi phục hoặc yêu cầu xóa", fontWeight = FontWeight.SemiBold)
-    Text("Mở lại cuộc trò chuyện Zalo riêng đã nhận lời mời. Quản trị viên cần xác minh bạn qua kênh đó. Không gửi mật khẩu, mã mời hay mã đăng nhập.")
+    Text("Mở lại cuộc trò chuyện Zalo riêng đã nhận lời mời. Quản trị viên cần xác minh bạn qua kênh đó và thu hồi phiên cũ trước khi cấp lại quyền. Không gửi mật khẩu, mã mời hay mã đăng nhập.")
     OutlinedButton({
         val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage("com.zing.zalo")
         unavailable = try {

@@ -82,6 +82,42 @@ class AdmissionTest {
         waitForResult()
     }
 
+    @Test fun imeAndRestoration() {
+        val restore = androidx.compose.ui.test.junit4.StateRestorationTester(ui)
+        restore.setContent { ZexenTheme { EmailScreen(model) {} } }
+        fill("Email", "trial@example.invalid")
+        fill("Mật khẩu", "password")
+        restore.emulateSavedInstanceStateRestore()
+        ui.onNode(hasText("Đăng nhập") and hasClickAction()).assertIsNotEnabled()
+        fill("Email", "trial@example.invalid")
+        ui.onNode(hasText("Đăng nhập") and hasClickAction()).assertIsNotEnabled()
+        fill("Mật khẩu", "password")
+        ui.onNodeWithContentDescription("Mật khẩu").performImeAction()
+        ui.waitUntil(10000) { model.sessions.signedIn.value != null }
+        ui.onNodeWithText("Cài đặt").assertExists()
+    }
+
+    @Test fun cancelledPickerCannotReplaceNewLogin() = runBlocking {
+        val shown = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val old = launch(Dispatchers.Main) {
+            model.google(null, null, null) { digest ->
+                shown.complete(Unit)
+                withContext(NonCancellable) { release.await() }
+                GoogleChoice("user1", "Thử", "1.$digest")
+            }
+        }
+        withTimeout(10000) { shown.await() }
+        ui.runOnIdle { model.cancelSubmit() }
+        email("trial")
+        val current = model.sessions.signedIn.value
+        release.complete(Unit)
+        old.join()
+        assertNotNull(current)
+        assertSame(current, model.sessions.signedIn.value)
+        assertFalse(model.sessions.signedIn.value!!.google)
+    }
+
     @Test fun emailNotice() {
         email("renew")
         assertTrue(model.state.value.needsNotice)
@@ -136,6 +172,18 @@ class AdmissionTest {
         assertNull(model.sessions.signedIn.value)
         google(0, "invite", packagedNotice)
         assertTrue(model.sessions.signedIn.value?.google == true)
+    }
+
+    @Test fun nonceAndDoubleSubmit() = runBlocking {
+        withContext(Dispatchers.Main) {
+            model.google(null, null, null) { GoogleChoice("user1", "Thử", "1.wrong") }
+            assertNull(model.sessions.signedIn.value)
+            model.submit("limited@example.invalid", "password", null, "", "", null)
+            model.submit("trial@example.invalid", "password", null, "", "", null)
+        }
+        waitForResult()
+        assertTrue(model.state.value.error.orEmpty().contains("12 giây"))
+        assertNull(model.sessions.signedIn.value)
     }
 
     @Test fun googleNotice() {

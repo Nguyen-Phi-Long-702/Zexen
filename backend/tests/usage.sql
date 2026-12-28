@@ -42,6 +42,15 @@ begin
     perform public.record_usage_review(null,true,true);
     if public.get_runtime_policy() @> '{"upload_allowed":true}' then raise exception 'missing'; end if;
     for sample in select * from (values
+        ('{"unit":"GB"}'::jsonb), ('{"reconciled":false}'), ('{"reflected_bytes":1}'),
+        (jsonb_build_object('window_start',now()-interval '719 hours'))
+    ) as cases(patch) loop
+        perform public.record_usage_review(snapshot||sample.patch,true,true);
+        if not public.get_runtime_policy() @> '{"upload_allowed":false,"playback_allowed":false}' then
+            raise exception 'invalid evidence accepted';
+        end if;
+    end loop;
+    for sample in select * from (values
         (14.999, 15, 'ok'), (15, 20, 'warn'), (19.9, 20, 'warn'),
         (20, 20, 'pause'), (1, 20.001, 'pause'), (null, 2, 'pause'), (1, null, 'pause')
     ) as cases(actual,forecast,expected) loop

@@ -31,6 +31,6 @@ SQL
         dbsql < "$sql"
     done
     python3 tests/session_race.py "$db"
-    python3 tests/budget_race.py "$db"
     python3 tests/permissions.py "$db" "$RUNNER_TEMP/postgrest"
+    python3 tests/budget_race.py "$db"
 done

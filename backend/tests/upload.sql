@@ -172,6 +172,9 @@ begin
     if (select remaining_calls from public.operational_usage_daily where upload_allowed) is distinct from 1 then
         raise exception 'review reset spent';
     end if;
+    if public.reserve_upload(u,s,gen_random_uuid(),data)->>'code' is distinct from 'UPLOAD_BUDGET_PAUSED' then
+        raise exception 'two calls required for video';
+    end if;
     perform public.record_usage_review(snapshot||'{"reflected_bytes":1600,"reflected_calls":7}',true,false);
     for i in 4..5 loop
         result := public.reserve_upload(u,s,gen_random_uuid(),data);

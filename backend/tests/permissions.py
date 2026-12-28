@@ -68,6 +68,12 @@ try:
                    ("rpc/create_auth_challenge", json.dumps({"p_nonce_hash": "f"*64}).encode(), "POST")]
         for rpc, params in {
             "refresh_app_session": ["session_id"],
+            "record_usage_review": ["snapshot","upload","playback"],
+            "upload_progress": ["user_id","request_id","token","result"],
+            "reserve_upload": ["user_id","session_id","request_id","data"],
+            "complete_upload": ["user_id","session_id","request_id","token","result"],
+            "fail_upload": ["user_id","request_id","token","result","error"],
+            "get_upload_status": ["user_id","session_id","request_id"],
             "revoke_app_session": ["user_id", "session_id"],
             "review_auth_binding": ["actor_id", "session_id", "target_id", "approved_at",
                                     "auth_updated_at", "identity_id", "provider", "verified_subject"],

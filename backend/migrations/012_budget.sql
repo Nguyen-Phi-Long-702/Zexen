@@ -46,7 +46,7 @@ begin
     calls := calls-pending_calls;
     p_snapshot := p_snapshot||jsonb_build_object('warning',actual>=15);
     p_playback := coalesce(valid and p_playback, false);
-    p_upload := coalesce(valid and p_upload and allowance > 0 and calls >= 2
+    p_upload := coalesce(valid and p_upload and allowance > 0 and calls >= 1
         and actual + (allowance+pending_bytes) / 1000000000.0 + (calls+pending_calls) / 1000.0 <= 20, false);
     insert into public.operational_usage_daily as d
         (provider, usage_day, provider_snapshot, measured_at, policy_version, policy_reviewed_at,

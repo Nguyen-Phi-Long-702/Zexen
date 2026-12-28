@@ -35,8 +35,11 @@ internal class Posting(
         .readTimeout(30, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS).callTimeout(180, TimeUnit.SECONDS).build()
     private val warm = WarmUp(NetworkModule.healthApi(NetworkModule.retrofit(base)))
 
-    private suspend fun call(request: Request): Reply<String> = suspendCancellableCoroutine { cont ->
-        val call = client.newCall(request)
+    private suspend fun call(request: Request): Reply<String> = client.awaitBody(request)
+
+    companion object {
+        internal suspend fun OkHttpClient.awaitBody(request: Request): Reply<String> = suspendCancellableCoroutine { cont ->
+        val call = newCall(request)
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { cont.resumeWithException(e) }
@@ -53,6 +56,7 @@ internal class Posting(
                 } catch (e: IOException) { cont.resumeWithException(e) }
             }
         })
+    }
     }
 
     private fun request(path: String) = Request.Builder().url(requireNotNull(origin.resolve(path)))

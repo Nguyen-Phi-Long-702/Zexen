@@ -1,0 +1,173 @@
+package com.philong.zexen.presentation
+
+import android.os.SystemClock
+import android.view.SurfaceView
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.philong.zexen.R
+import com.philong.zexen.data.remote.api.Policy
+import com.philong.zexen.data.session.Owner
+import com.philong.zexen.di.origin
+import com.philong.zexen.media.PlaybackController
+import com.philong.zexen.media.PlaybackKey
+import com.philong.zexen.media.Posting.Companion.awaitBody
+import com.philong.zexen.presentation.auth.EmailViewModel
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.*
+import okhttp3.Request
+
+private data class Clip(val id: String, val url: String, val name: String, val caption: String)
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+internal fun FeedScreen(model: EmailViewModel, owner: Owner, exit: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val sessions = model.sessions
+    val route = remember { UUID.randomUUID().toString() }
+    val controller = remember { PlaybackController(context, sessions, model.warm, model.mediaClient) }
+    val generation = remember { sessions.nextFeed(owner) }
+    val clips = remember { mutableStateListOf<Clip>() }
+    val pager = rememberPagerState { clips.size }
+    var foreground by remember { mutableStateOf(false) }
+    var cursor by remember { mutableStateOf<String?>(null) }
+    var started by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    var playRetry by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
+    var paused by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf<PlaybackKey?>(null) }
+    var surface by remember { mutableStateOf<SurfaceView?>(null) }
+    val current = clips.getOrNull(pager.settledPage)
+    BackHandler { exit() }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    foreground = true
+                    controller.foreground(true)
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    foreground = false
+                    if (playing != null) paused = true
+                    controller.foreground(false)
+                    controller.detach()
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            controller.release()
+        }
+    }
+    val need = pager.settledPage >= clips.size - 2
+    LaunchedEffect(need, retry, cursor) {
+        if (!need || started && cursor == null || error != null) return@LaunchedEffect
+        val url = requireNotNull(origin.resolve("feed")).newBuilder().apply {
+            if (cursor == null) addQueryParameter("creation_id", route) else addQueryParameter("cursor", cursor)
+        }.build()
+        val request = Request.Builder().url(url).get().build()
+        try {
+            val result = sessions.request(owner, request, Policy.Get, SystemClock.elapsedRealtime() + 30000,
+                valid = { sessions.feedGeneration == generation }, send = { model.mediaClient.awaitBody(it) })
+            if (result.status != 200) {
+                error = if (result.error?.code == "DEMO_BUDGET_PAUSED") "Đang tạm dừng phát video."
+                    else "Không tải được bảng tin."
+                return@LaunchedEffect
+            }
+            val page = Json.parseToJsonElement(requireNotNull(result.body)).jsonObject
+            val more = page.getValue("has_more").jsonPrimitive.boolean
+            val next = page.getValue("next_cursor").jsonPrimitive.contentOrNull
+            require(more == (next != null) && (next == null || next != cursor))
+            val batch = page.getValue("videos").jsonArray.map { row ->
+                val item = row.jsonObject
+                Clip(item.getValue("id").jsonPrimitive.content, item.getValue("video_url").jsonPrimitive.content,
+                    item.getValue("user").jsonObject.getValue("username").jsonPrimitive.content,
+                    item.getValue("caption").jsonPrimitive.content)
+            }
+            if (generation != sessions.feedGeneration || !sessions.active(owner)) return@LaunchedEffect
+            val ids = clips.mapTo(mutableSetOf()) { it.id }
+            clips.addAll(batch.filter { ids.add(it.id) })
+            started = true
+            cursor = next
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            error = "Không tải được bảng tin."
+        }
+    }
+    LaunchedEffect(current?.id) {
+        failed = false
+        paused = false
+    }
+    LaunchedEffect(surface, foreground, current?.id, pager.isScrollInProgress, paused, playRetry) {
+        if (pager.isScrollInProgress || paused) {
+            playing?.let { controller.pause(it, paused) }
+            return@LaunchedEffect
+        }
+        val view = surface ?: return@LaunchedEffect
+        if (!foreground || current == null || failed || !sessions.active(owner)) return@LaunchedEffect
+        val key = PlaybackKey(route, owner, sessions.nextMedia(owner), current.id)
+        playing = key
+        try {
+            controller.attach(key, current.url, view) { failed = true }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        VerticalPager(state = pager, key = { clips[it].id }, modifier = Modifier.fillMaxSize()) { index ->
+            val clip = clips[index]
+            Box(Modifier.fillMaxSize()) {
+                if (index == pager.settledPage) {
+                    AndroidView(factory = { SurfaceView(it).also { view -> surface = view } },
+                        modifier = Modifier.fillMaxSize().clickable(onClickLabel = if (paused) "Phát" else "Tạm dừng") { paused = !paused }, onRelease = { if (surface === it) surface = null })
+                }
+                Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
+                    Text("@"+clip.name, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                    Text(clip.caption, color = Color.White, maxLines = 4)
+                }
+            }
+        }
+        IconButton(exit, Modifier.align(Alignment.TopStart)) {
+            Icon(painterResource(R.drawable.arrow_back), "Quay lại", tint = Color.White)
+        }
+        Text("Dành cho bạn", Modifier.align(Alignment.TopCenter).padding(top = 14.dp), color = Color.White)
+        Column(Modifier.align(Alignment.Center).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (failed) {
+                Text("Chưa phát được video.", color = Color.White)
+                Button({ failed = false; playRetry++ }) { Text("Thử phát lại") }
+            } else if (current != null) {
+                if (paused) Button({ paused = false }) { Text("Phát") }
+            } else if (error == null) {
+                if (started) Text("Chưa có video mới.", color = Color.White) else CircularProgressIndicator()
+            }
+            error?.let {
+                Text(it, color = Color.White)
+                Button({ error = null; retry++ }) { Text("Thử lại") }
+            }
+        }
+    }
+}

@@ -75,7 +75,7 @@ class EmailViewModel @Inject constructor(
     private val current = MutableStateFlow(EmailState())
     val state = current.asStateFlow()
     private var selectedGoogleId: String? = null
-    private val warm = WarmUp(health)
+    internal val warm = WarmUp(health)
     @Inject lateinit var mediaClient: okhttp3.OkHttpClient
     private var connecting: Job? = null
     private val connection = MutableStateFlow<Int?>(null)

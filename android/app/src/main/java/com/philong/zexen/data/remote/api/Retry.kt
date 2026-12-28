@@ -92,8 +92,8 @@ class Retry(
 }
 
 class WarmUp(private val api: HealthApi, private val retry: Retry = Retry()) {
-    private var lease: RuntimePolicy? = null
-    private var until = 0L
+    @Volatile private var lease: RuntimePolicy? = null
+    @Volatile private var until = 0L
     fun policy() = lease?.takeIf { retry.now() < until }
 
     private fun validVersion(value: String) = value == "unreviewed" || runCatching {

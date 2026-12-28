@@ -54,6 +54,13 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
     val state = account?.let { EmailState(signedIn = it.name, googleSignedIn = it.google) } ?: form
     var preparing by remember(state.signedIn) { mutableStateOf(false) }
     val session = account?.owner
+    var feed by remember(session) { mutableStateOf(false) }
+    if (feed && session != null) {
+        key(session) {
+            com.philong.zexen.presentation.FeedScreen(model, session) { feed = false }
+        }
+        return
+    }
     if (preparing && session != null) {
         key(session) {
             com.philong.zexen.presentation.VideoScreen(model.sessions, session, model.mediaClient) { preparing = false }
@@ -205,6 +212,7 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
                             Setting("Thông báo xử lý dữ liệu", R.drawable.info) { notice = true }
                         }
                         Primary("Chuẩn bị video", true) { preparing = true }
+                        TextButton({ feed = true }) { Text("Xem bảng tin") }
                         OutlinedButton({ confirmLogout = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             Text("Đăng xuất")
                         }

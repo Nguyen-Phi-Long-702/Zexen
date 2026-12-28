@@ -39,7 +39,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 import okhttp3.Request
 
-private data class Clip(val id: String, val url: String, val name: String, val caption: String, val duration: Int)
+private data class Clip(
+    val id: String, val url: String, val name: String, val caption: String, val duration: Int,
+    val author: String, val like: RelationState, val follow: RelationState
+)
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -61,6 +64,8 @@ private fun Timeline(model: EmailViewModel, owner: Owner, replay: Boolean, exit:
     val controller = remember { PlaybackController(context, sessions, model.warm, model.mediaClient) }
     val generation = remember { sessions.nextFeed(owner) }
     val clips = remember { mutableStateListOf<Clip>() }
+    val follows = remember { mutableMapOf<String, RelationState>() }
+    val scope = rememberCoroutineScope()
     val pager = rememberPagerState { clips.size }
     var foreground by remember { mutableStateOf(false) }
     var cursor by remember { mutableStateOf<String?>(null) }
@@ -156,9 +161,13 @@ private fun Timeline(model: EmailViewModel, owner: Owner, replay: Boolean, exit:
             require(more == (next != null) && (next == null || next != cursor))
             val batch = page.getValue("videos").jsonArray.map { row ->
                 val item = row.jsonObject
+                val author = item.getValue("user").jsonObject.getValue("id").jsonPrimitive.content
                 Clip(item.getValue("id").jsonPrimitive.content, item.getValue("video_url").jsonPrimitive.content,
                     item.getValue("user").jsonObject.getValue("username").jsonPrimitive.content,
-                    item.getValue("caption").jsonPrimitive.content, item.getValue("duration_ms").jsonPrimitive.int)
+                    item.getValue("caption").jsonPrimitive.content, item.getValue("duration_ms").jsonPrimitive.int,
+                    author, RelationState(item.getValue("is_liked").jsonPrimitive.boolean,
+                        item.getValue("like_count").jsonPrimitive.int),
+                    follows.getOrPut(author) { RelationState(item.getValue("is_following_author").jsonPrimitive.boolean, null) })
             }
             if (generation != sessions.feedGeneration || !sessions.active(owner)) return@LaunchedEffect
             val ids = clips.mapTo(mutableSetOf()) { it.id }
@@ -207,7 +216,34 @@ private fun Timeline(model: EmailViewModel, owner: Owner, replay: Boolean, exit:
                     AndroidView(factory = { SurfaceView(it).also { view -> surface = view } },
                         modifier = Modifier.fillMaxSize().clickable(onClickLabel = if (paused) "Phát" else "Tạm dừng") { paused = !paused }, onRelease = { if (surface === it) surface = null })
                 }
+                fun change(follow: Boolean, desired: Boolean) {
+                    val target = if (follow) clip.author else clip.id
+                    val relation = if (follow) clip.follow else clip.like
+                    relation.request(scope, desired) { value ->
+                        changeRelation(sessions, owner, model.mediaClient, generation, target, follow, value)
+                    }
+                }
+                Column(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconButton({ change(false, !clip.like.selected) }) {
+                        Icon(painterResource(if (clip.like.selected) R.drawable.ph_heart_fill else R.drawable.ph_heart),
+                            if (clip.like.selected) "Bỏ thích" else "Thích",
+                            tint = if (clip.like.selected) Color(0xFFFF486D) else Color.White)
+                    }
+                    clip.like.number?.let { Text(it.toString(), color = Color.White) }
+                    IconButton({ change(true, !clip.follow.selected) }) {
+                        Icon(painterResource(R.drawable.ph_user_plus),
+                            if (clip.follow.selected) "Bỏ theo dõi" else "Theo dõi",
+                            tint = if (clip.follow.selected) Color(0xFF77DDFF) else Color.White)
+                    }
+                }
                 Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
+                    clip.like.uncertain?.let { value ->
+                        Button({ change(false, value) }) { Text("Thử lại lượt thích") }
+                    }
+                    clip.follow.uncertain?.let { value ->
+                        Button({ change(true, value) }) { Text("Thử lại theo dõi") }
+                    }
                     Text("@"+clip.name, color = Color.White, style = MaterialTheme.typography.titleMedium)
                     Text(clip.caption, color = Color.White, maxLines = 4)
                 }

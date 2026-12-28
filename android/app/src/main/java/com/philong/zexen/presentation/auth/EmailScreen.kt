@@ -42,12 +42,14 @@ private val muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 @Composable
 fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
-    val state by model.state.collectAsState()
+    val form by model.state.collectAsState()
+    val account by model.sessions.signedIn.collectAsState()
+    val state = account?.let { EmailState(signedIn = it.name, googleSignedIn = it.google) } ?: form
     var preparing by remember(state.signedIn) { mutableStateOf(false) }
-    val session = model.mediaOwner
+    val session = account?.owner
     if (preparing && session != null) {
         key(session) {
-            com.philong.zexen.presentation.VideoScreen { preparing = false }
+            com.philong.zexen.presentation.VideoScreen(model.sessions, session) { preparing = false }
         }
         return
     }
@@ -102,12 +104,27 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
         emailRegistration = toRegister
     }
 
+    var confirmLogout by remember(session) { mutableStateOf(false) }
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("Đăng xuất?") },
+            text = { Text("Dữ liệu tạm và bản nháp trên máy sẽ bị xóa. Nếu không có mạng, bạn chỉ đăng xuất trên máy này.") },
+            confirmButton = {
+                TextButton({ confirmLogout = false; model.logout() }) {
+                    Text("Đăng xuất", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton({ confirmLogout = false }) { Text("Hủy") } }
+        )
+    }
     fun back() {
         when {
             state.busy -> return
             notice -> notice = false
             help -> help = false
-            register || state.needsNotice || state.signedIn != null -> switchForm(false)
+            state.signedIn != null -> confirmLogout = true
+            register || state.needsNotice -> switchForm(false)
             else -> {
                 model.clear()
                 exit()
@@ -165,6 +182,9 @@ fun EmailScreen(model: EmailViewModel, exit: () -> Unit) {
                         Text(state.signedIn.orEmpty())
                         if (!state.googleSignedIn) Text("Email chưa được xác minh quyền sở hữu.", color = muted)
                         Primary("Đăng video", true) { preparing = true }
+                        OutlinedButton({ confirmLogout = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text("Đăng xuất")
+                        }
                     }
                     else -> {
                         if (register) {

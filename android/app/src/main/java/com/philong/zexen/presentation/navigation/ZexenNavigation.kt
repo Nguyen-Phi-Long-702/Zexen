@@ -14,7 +14,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.material3.*
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -38,7 +44,16 @@ private object Login
 
 @Composable
 fun ZexenNavigation(email: EmailViewModel) {
+    val startup by email.startup.collectAsState()
+    if (startup != 200) {
+        Connection(email, startup)
+        return
+    }
+    val account by email.sessions.signedIn.collectAsState()
     val controller = rememberNavController()
+    LaunchedEffect(account?.owner) {
+        if (account != null) controller.navigate(Login) { launchSingleTop = true }
+    }
     NavHost(controller, startDestination = Launch, modifier = Modifier.safeDrawingPadding()) {
         composable<Launch> {
             Column(
@@ -62,7 +77,39 @@ fun ZexenNavigation(email: EmailViewModel) {
             }
         }
         composable<Login> {
-            EmailScreen(email) { controller.popBackStack() }
+            key(account?.owner) { EmailScreen(email) { controller.popBackStack() } }
         }
+    }
+}
+
+@Composable
+private fun Connection(email: EmailViewModel, status: Int?) {
+    val loading = status == null
+    if (loading) BackHandler { email.cancel() }
+    val (title, detail) = when (status) {
+        null -> "Đang kết nối" to "Lần mở đầu có thể mất đến 90 giây."
+        0 -> "Không có kết nối" to "Kiểm tra Wi-Fi hoặc dữ liệu di động rồi thử lại."
+        -2 -> "Đã hủy kết nối" to "Bạn có thể thử lại khi sẵn sàng."
+        429 -> "Chờ một chút" to "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau."
+        else -> "Chưa thể kết nối" to "Dịch vụ chưa sẵn sàng. Vui lòng thử lại sau."
+    }
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(32.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+    ) {
+        if (loading) CircularProgressIndicator(Modifier.size(28.dp), color = Color(0xFF0071E3), strokeWidth = 2.dp)
+        else Icon(painterResource(R.drawable.ph_warning), null, Modifier.size(48.dp))
+        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 25.sp, lineHeight = 29.sp,
+            letterSpacing = (-0.625).sp, textAlign = TextAlign.Center)
+        Text(detail, fontSize = 15.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(
+            { if (loading) email.cancel() else email.connect() },
+            Modifier.heightIn(min = 48.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0071E3), contentColor = Color.White)
+        ) { Text(if (loading) "Hủy" else "Thử lại", fontSize = 15.sp) }
+        if (!loading) TextButton({ email.logout() }) { Text("Đăng xuất trên máy này") }
     }
 }

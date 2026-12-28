@@ -52,7 +52,11 @@ private sealed interface Phase {
 }
 
 @Composable
-internal fun VideoScreen(exit: () -> Unit) {
+internal fun VideoScreen(
+    sessions: com.philong.zexen.data.session.SessionManager,
+    owner: com.philong.zexen.data.session.Owner,
+    exit: () -> Unit
+) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var phase by remember { mutableStateOf<Phase>(Phase.Pick) }
@@ -61,6 +65,7 @@ internal fun VideoScreen(exit: () -> Unit) {
     var last by remember { mutableStateOf<Uri?>(null) }
 
     fun discard() {
+        if (sessions.active(owner)) sessions.nextMedia(owner)
         work?.cancel()
         work = null
         last = null
@@ -77,18 +82,24 @@ internal fun VideoScreen(exit: () -> Unit) {
     }
 
     fun select(uri: Uri) {
+        if (!sessions.active(owner)) return
         discard()
+        val stamp = sessions.nextMedia(owner)
+        fun current() = sessions.active(owner) && stamp == sessions.mediaGeneration
         last = uri
         phase = Phase.Reading
         work = scope.launch {
-            val directory = File(context.cacheDir, "export-" + UUID.randomUUID())
+            sessions.track(owner, requireNotNull(coroutineContext[Job]))
+            val directory = File(context.cacheDir, "export-${owner.generation}-$stamp-" + UUID.randomUUID())
             try {
                 val result = prepareVideo(context, uri, directory) { percent, preview ->
-                    phase = Phase.Exporting(percent, preview)
+                    if (current()) phase = Phase.Exporting(percent, preview)
                 }
+                if (!current()) return@launch
                 phase = Phase.Ready(result)
                 awaitCancellation()
             } catch (failure: MediaFailure) {
+                if (!current()) return@launch
                 confirm = false
                 phase = Phase.Failed(failure.problem)
             } finally {
@@ -97,11 +108,15 @@ internal fun VideoScreen(exit: () -> Unit) {
         }
     }
 
+    var waiting by remember { mutableStateOf<Long?>(null) }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
-        if (uri != null) select(uri)
+        if (uri != null && waiting == sessions.mediaGeneration && sessions.active(owner)) select(uri)
+        waiting = null
     }
     fun pick() {
         try {
+            if (!sessions.active(owner)) return
+            waiting = sessions.mediaGeneration
             picker.launch(PickVisualMediaRequest(PickVisualMedia.VideoOnly))
         } catch (_: ActivityNotFoundException) {
             discard()

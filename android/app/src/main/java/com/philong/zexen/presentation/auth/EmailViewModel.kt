@@ -9,7 +9,11 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.philong.zexen.data.remote.api.AuthApi
 import com.philong.zexen.data.remote.api.GoogleRequest
-import com.philong.zexen.data.remote.api.AuthResponse
+import com.philong.zexen.data.remote.api.WarmUp
+import com.philong.zexen.data.remote.api.HealthApi
+import com.philong.zexen.data.remote.api.problem
+import com.philong.zexen.data.session.*
+import kotlinx.coroutines.Job
 import com.philong.zexen.data.remote.api.LoginRequest
 import com.philong.zexen.data.remote.api.RegisterRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,9 +23,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 internal const val NOTICE = "poc-email-v1"
 
@@ -40,16 +41,53 @@ data class EmailState(
 )
 
 @HiltViewModel
-class EmailViewModel @Inject constructor(private val api: AuthApi) : ViewModel() {
+class EmailViewModel @Inject constructor(
+    private val api: AuthApi, internal val sessions: SessionManager, health: HealthApi
+) : ViewModel() {
     private val current = MutableStateFlow(EmailState())
     val state = current.asStateFlow()
-    private var credentials: AuthResponse? = null
-    internal val mediaOwner get() = credentials?.let { it.user.id to it.session.id }
     private var selectedGoogleId: String? = null
+    private val warm = WarmUp(health)
+    private var connecting: Job? = null
+    private val connection = MutableStateFlow<Int?>(null)
+    val startup = connection.asStateFlow()
+
+    init { connect() }
+
+    fun connect() {
+        if (connecting?.isActive == true) return
+        connection.value = null
+        connecting = viewModelScope.launch {
+            val status = warm.connect()
+            connection.value = if (status == 200 && !sessions.restore()) 503 else status
+        }
+    }
+
+    fun cancel() {
+        connecting?.cancel()
+        connection.value = -2
+    }
+
+    fun logout() {
+        val stamp = sessions.generation
+        selectedGoogleId = null
+        current.value = EmailState(error = "Đang đăng xuất trên máy này…")
+        viewModelScope.launch {
+            val outcome = sessions.logout(stamp)
+            if (sessions.generation != stamp + 1 || current.value.busy) return@launch
+            current.value = EmailState(error = when (outcome) {
+                Logout.Confirmed -> "Đã đăng xuất trên máy này và máy chủ."
+                Logout.Pending -> "Phiên Zexen đã kết thúc. Dịch vụ đăng nhập chưa xác nhận thu hồi phiên bên họ."
+                Logout.Offline -> "Đã đăng xuất trên máy này. Không có kết nối để xác nhận với máy chủ."
+                Logout.Unknown -> "Đã đăng xuất trên máy này. Chưa thể xác nhận đăng xuất trên máy chủ."
+                Logout.CleanupFailed -> "Chưa thể xác nhận đã xóa dữ liệu trên máy này."
+            })
+            if (startup.value != 200) connection.value = 200
+        }
+    }
 
     fun clear() {
         if (!current.value.busy) {
-            credentials = null
             selectedGoogleId = null
             current.value = EmailState()
         }
@@ -60,7 +98,8 @@ class EmailViewModel @Inject constructor(private val api: AuthApi) : ViewModel()
         select: suspend (String) -> GoogleIdTokenCredential
     ) {
         val before = current.value
-        if (before.busy || before.signedIn != null) return
+        val stamp = sessions.generation
+        if (before.busy || sessions.signedIn.value != null || startup.value != 200) return
         val register = before.googleName != null && !before.needsNotice
         if ((register || before.needsNotice) && !accepted) return
         if (register && (invitation.isNullOrBlank() || username.isNullOrBlank())) return
@@ -71,7 +110,7 @@ class EmailViewModel @Inject constructor(private val api: AuthApi) : ViewModel()
             val response = api.challenge()
             val challenge = response.body()
             if (challenge == null || challenge.ttl != 600 || challenge.nonce.isBlank() || challenge.id.isBlank()) {
-                response.errorBody()?.close()
+                response.problem()
                 current.value = before.copy(error = if (response.code() == 429) limited else retry)
                 return
             }
@@ -80,24 +119,20 @@ class EmailViewModel @Inject constructor(private val api: AuthApi) : ViewModel()
                 current.value = before.copy(error = "Hãy chọn đúng tài khoản trước đó hoặc quay lại để đổi tài khoản.")
                 return
             }
-            val result = api.google(GoogleRequest(
+            val result = sessions.login(stamp, true, register) { api.google(GoogleRequest(
                 challenge.id, challenge.nonce, credential.idToken,
                 invitation.takeIf { register }, username.takeIf { register },
                 GOOGLE_NOTICE.takeIf { accepted && (register || before.needsNotice) }
             ))
-            val auth = result.body()
-            if (result.isSuccessful && auth != null && auth.session.access.isNotBlank() &&
-                auth.session.refresh.isNotBlank() && auth.session.ttl > 0
-            ) {
-                credentials = auth
+            }
+            if (result.body != null) {
                 selectedGoogleId = null
-                current.value = EmailState(googleSignedIn = true, signedIn = auth.user.displayName)
+                current.value = EmailState()
                 return
             }
-            val raw = result.errorBody()?.use { it.string() }.orEmpty()
-            val error = if (result.code() == 403 && raw.isNotBlank())
-                Json.parseToJsonElement(raw).jsonObject["error"]?.jsonObject else null
-            val code = error?.get("code")?.jsonPrimitive?.content
+            if (stamp != sessions.generation) return
+            val error = result.error?.takeIf { result.status == 403 }
+            val code = error?.code
             val account = credential.displayName?.takeIf { it.isNotBlank() } ?: "Tài khoản Google"
             current.value = when {
                 code == "REGISTRATION_NOT_AVAILABLE" && before.googleName == null -> {
@@ -105,7 +140,7 @@ class EmailViewModel @Inject constructor(private val api: AuthApi) : ViewModel()
                     EmailState(googleName = account)
                 }
                 code == "NOTICE_ACCEPTANCE_REQUIRED" -> {
-                    val version = error?.get("details")?.jsonObject?.get("current_notice_version")?.jsonPrimitive?.content
+                    val version = error?.detail("current_notice_version")?.content
                     if (version == GOOGLE_NOTICE && !register) {
                         selectedGoogleId = credential.id
                         EmailState(googleName = account, needsNotice = true)
@@ -113,8 +148,8 @@ class EmailViewModel @Inject constructor(private val api: AuthApi) : ViewModel()
                 }
                 code == "REGISTRATION_NOT_AVAILABLE" -> before.copy(error = "Hãy kiểm tra mã mời hoặc liên hệ người mời.")
                 code == "ACCESS_NOT_AVAILABLE" -> before.copy(error = "Cần xác minh tài khoản. Hãy liên hệ người mời.")
-                result.code() == 409 -> before.copy(error = "Tên này đã có người dùng. Hãy chọn tên khác.")
-                result.code() == 429 -> before.copy(error = limited)
+                result.status == 409 -> before.copy(error = "Tên này đã có người dùng. Hãy chọn tên khác.")
+                result.status == 429 -> before.copy(error = limited)
                 else -> before.copy(error = retry)
             }
         } catch (_: GetCredentialCancellationException) {
@@ -139,7 +174,8 @@ class EmailViewModel @Inject constructor(private val api: AuthApi) : ViewModel()
         name: String, accepted: Boolean
     ) {
         val before = current.value
-        if (before.busy || before.signedIn != null) return
+        val stamp = sessions.generation
+        if (before.busy || sessions.signedIn.value != null || startup.value != 200) return
         val register = invitation != null
         val requireConsent = register || before.needsNotice
         if (requireConsent && !accepted) return
@@ -149,29 +185,23 @@ class EmailViewModel @Inject constructor(private val api: AuthApi) : ViewModel()
             val ambiguous = if (register) "Chưa rõ kết quả đăng ký. Hãy thử đăng nhập." else
                 "Chưa thể đăng nhập. Hãy kiểm tra kết nối và thử lại."
             try {
-                val response = if (invitation != null) {
-                    api.register(RegisterRequest(address, password, invitation, username, displayName(name), NOTICE))
-                } else {
-                    api.login(LoginRequest(address, password, NOTICE.takeIf { requireConsent && accepted }))
+                val response = sessions.login(stamp, false, register) {
+                    if (invitation != null) {
+                        api.register(RegisterRequest(address, password, invitation, username, displayName(name), NOTICE))
+                    } else {
+                        api.login(LoginRequest(address, password, NOTICE.takeIf { requireConsent && accepted }))
+                    }
                 }
-                val result = response.body()
-                if (response.isSuccessful && result != null && result.session.access.isNotBlank() &&
-                    result.session.refresh.isNotBlank() && result.session.ttl > 0 && !result.verified
-                ) {
-                    credentials = result
-                    current.value = EmailState(signedIn = result.user.displayName)
+                if (response.body != null) {
+                    current.value = EmailState()
                     return@launch
                 }
-                val status = response.code()
-                val body = response.errorBody()?.use { it.string() }.orEmpty()
-                val problem = try {
-                    Json.parseToJsonElement(body).jsonObject["error"]?.jsonObject
-                } catch (_: IllegalArgumentException) {
-                    null
-                }
-                val code = problem?.get("code")?.jsonPrimitive?.content
+                if (stamp != sessions.generation) return@launch
+                val status = response.status
+                val problem = response.error?.takeIf { status == 403 }
+                val code = problem?.code
                 if (code == "NOTICE_ACCEPTANCE_REQUIRED") {
-                    val version = problem?.get("details")?.jsonObject?.get("current_notice_version")?.jsonPrimitive?.content
+                    val version = problem?.detail("current_notice_version")?.content
                     current.value = if (version == NOTICE && !register) EmailState(needsNotice = true)
                     else EmailState(error = "Hãy cập nhật APK từ người mời để đọc thông báo mới.")
                     return@launch

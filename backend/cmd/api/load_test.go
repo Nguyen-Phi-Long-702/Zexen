@@ -104,8 +104,8 @@ func TestConcurrentReplay(t *testing.T) {
 		}
 		return send(req, 200, "ok")
 	}
+	t.Log("first health", get("health"))
 	get("uploads/" + id)
-	t.Log("cold health", get("health"))
 	video := append([]byte("0000ftyp"), make([]byte, 1172565-8)...)
 	cover := append([]byte{255, 216, 255}, make([]byte, 22588-3)...)
 	const prefix = "--test\r\nContent-Disposition: form-data; name="
@@ -121,7 +121,7 @@ func TestConcurrentReplay(t *testing.T) {
 			defer func() { _ = writer.Close() }()
 			_, _ = io.WriteString(writer, head)
 			<-release
-			for _, chunk := range slices.Chunk(video, 32768) {
+			for chunk := range slices.Chunk(video, 32768) {
 				if _, err := writer.Write(chunk); err != nil {
 					return
 				}

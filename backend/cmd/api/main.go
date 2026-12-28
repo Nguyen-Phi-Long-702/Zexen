@@ -89,6 +89,10 @@ func server(cfg config.Config) *http.Server {
 	mux.HandleFunc("POST /api/v1/auth/logout", auth.Logout(cfg))
 	mux.HandleFunc("POST /api/v1/videos/upload", videos.Upload(cfg, limiter))
 	mux.HandleFunc("GET /api/v1/uploads/{id}", videos.Status(cfg, limiter))
+	comments := social.Comments(cfg, limiter)
+	mux.HandleFunc("GET /api/v1/videos/{id}/comments", comments)
+	mux.HandleFunc("POST /api/v1/videos/{id}/comments", comments)
+	mux.HandleFunc("DELETE /api/v1/comments/{id}", comments)
 	relation := social.Relation(cfg, limiter)
 	for _, method := range []string{"PUT", "DELETE"} {
 		mux.HandleFunc(method+" /api/v1/videos/{id}/like", relation)

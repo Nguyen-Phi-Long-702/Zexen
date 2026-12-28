@@ -158,6 +158,38 @@ begin
             -- Cách ly corpus PoC cũ của đường nâng cấp trong transaction luôn rollback.
             update public.users set is_banned=true where id not in (u,other);
             declare
+                note_id uuid;
+                notes jsonb;
+                rest jsonb;
+            begin
+                for i in 1..2 loop
+                    notes:=public.comments_api(other,other_session,vid,'POST',repeat('á',500),null,null,null);
+                    if notes->>'code' is distinct from 'CREATED' or (notes->>'comment_count')::int<>i
+                        then raise exception 'comment count'; end if;
+                end loop;
+                notes:=public.comments_api(u,s,vid,'GET',null,1,null,null);
+                note_id:=(notes#>>'{items,0,id}')::uuid;
+                rest:=public.comments_api(u,s,vid,'GET',null,1,(notes#>>'{items,0,created_at}')::timestamptz,note_id);
+                if jsonb_array_length(rest->'items') is distinct from 1
+                    or rest#>>'{items,0,id}' is distinct from notes#>>'{items,1,id}'
+                    or public.comments_api(u,s,note_id,'DELETE',null,null,null,null)->>'code' is distinct from 'NOT_FOUND'
+                    then raise exception 'comment page or permissions'; end if;
+                update public.users set is_banned=true where id=other;
+                if public.comments_api(u,s,vid,'GET',null,1,null,null)->'items' is distinct from '[]'::jsonb
+                    then raise exception 'banned author'; end if;
+                update public.users set is_banned=false where id=other;
+                perform public.change_video(u,s,vid,'OWNER',true,null);
+                if public.comments_api(other,other_session,vid,'POST','test',null,null,null)->>'code'
+                    is distinct from 'NOT_FOUND' then raise exception 'comment hidden'; end if;
+                for i in 1..2 loop
+                    if public.comments_api(other,other_session,note_id,'DELETE',null,null,null,null)->>'code'
+                        is distinct from 'EMPTY' then raise exception 'delete hidden'; end if;
+                end loop;
+                if (select comment_count from public.videos where id=vid)<>1 then raise exception 'comment replay'; end if;
+                raise exception sqlstate 'ZX022';
+            exception when sqlstate 'ZX022' then null;
+            end;
+            declare
                 ver bigint;
                 ack jsonb;
             begin

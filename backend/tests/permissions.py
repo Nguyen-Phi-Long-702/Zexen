@@ -79,6 +79,7 @@ try:
             "compute_user_profile": ["actor","contract"],
             "prepare_profile": ["actor","session","creation"],
             "set_relation": ["actor","session","kind","target","desired"],
+            "comments_api": ["actor","session","target","action","text","limit","before","last"],
             "claim_embedding": [],
             "finish_embedding": ["id","token","contract","vector"],
             "read_videos": ["actor","session","owner","video","filter","limit","before","last"],

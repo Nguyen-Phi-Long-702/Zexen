@@ -241,6 +241,7 @@ func (l *Limiter) Public(next http.Handler) http.Handler {
 			}
 		}
 		if r.Method == "GET" && (r.URL.Path == "/api/v1/feed" || r.URL.Path == "/api/v1/feed/popular" ||
+			strings.HasPrefix(r.URL.Path, "/api/v1/videos/") && strings.HasSuffix(r.URL.Path, "/comments") ||
 			strings.HasPrefix(r.URL.Path, "/api/v1/users/") && strings.HasSuffix(r.URL.Path, "/videos")) {
 			next.ServeHTTP(w, r)
 			return

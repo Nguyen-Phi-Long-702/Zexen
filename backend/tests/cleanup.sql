@@ -67,11 +67,12 @@ begin
         update public.cleanup_jobs set next_retry_at=now() where id=job_id;
     end loop;
     select updated_at into stamp from public.cleanup_jobs c where c.id=job_id;
-    if public.claim_cleanup() is not null or public.retry_cleanup(u,s,job_id,target,stamp,false)
-        or not public.retry_cleanup(u,s,job_id,target,stamp,true)
-        or public.retry_cleanup(u,s,job_id,target,stamp,true)
-        or not exists(select from public.admin_audit_log where target_id=job_id and actor_id=u)
-        then raise exception 'manual retry'; end if;
+    if public.claim_cleanup() is not null then raise exception 'automatic retry exhausted'; end if;
+    if public.retry_cleanup(u,s,job_id,target,stamp,false) then raise exception 'unfixed'; end if;
+    if not public.retry_cleanup(u,s,job_id,target,stamp,true) then raise exception 'fixed'; end if;
+    if public.retry_cleanup(u,s,job_id,target,stamp,true) then raise exception 'repeat'; end if;
+    if not exists(select from public.admin_audit_log where target_id=job_id and actor_id=u)
+        then raise exception 'missing audit'; end if;
     raise notice 'reclaim, absent, late asset, attempt fencing, expiry, backoff, audit passed';
 end
 $$;

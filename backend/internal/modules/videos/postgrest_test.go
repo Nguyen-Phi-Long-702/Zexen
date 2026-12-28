@@ -16,6 +16,7 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -29,6 +30,13 @@ import (
 )
 
 func TestPostgRESTUpload(t *testing.T) {
+	crash := func(stage string) {
+		if os.Getenv("KILL_STAGE") == stage {
+			if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
+				panic("kill failed")
+			}
+		}
+	}
 	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +59,9 @@ func TestPostgRESTUpload(t *testing.T) {
 		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/rest/v1")
 		r.Header.Set("Authorization", "Bearer "+os.Getenv("RUNNER_JWT"))
 		proxy.ServeHTTP(w, r)
+		if r.URL.Path == "/rpc/complete_upload" {
+			crash("after_commit")
+		}
 	}))
 	defer db.Close()
 	raw, _ := json.Marshal(map[string]any{"iss": db.URL + "/auth/v1", "sub": fixtureID,
@@ -62,8 +73,10 @@ func TestPostgRESTUpload(t *testing.T) {
 	cfg := config.Config{URL: db.URL, Key: "test", Publishable: "test", CloudName: "fixture", CloudKey: "test", CloudSecret: "test"}
 	var calls atomic.Int32
 	handler := uploadHandler(cfg, func(_ context.Context, _ config.Config, kind, id string, _ int64, src io.Reader, _ func()) (cloudinary.Asset, int64, error) {
+		crash("reserved")
 		calls.Add(1)
 		n, err := io.Copy(io.Discard, src)
+		crash("received")
 		a := cloudinary.Asset{ID: id, Resource: kind, AssetID: kind, Version: 1, Bytes: n, Width: 360, Height: 640, Format: "jpg"}
 		if kind == "video" {
 			a.Video, a.Duration, a.Format = &cloudinary.Codec{Codec: "h264"}, 60, "mp4"
@@ -71,6 +84,7 @@ func TestPostgRESTUpload(t *testing.T) {
 		return a, n, err
 	}, func(_ context.Context, _ string, v, c cloudinary.Asset) (cloudinary.Delivery, error) {
 		const base = "https://res.cloudinary.com/fixture/"
+		crash("before_commit")
 		return cloudinary.Delivery{Video: base+"video/upload/fl_original/v1/"+v.ID+".mp4",
 			Thumbnail: base+"image/upload/fl_original/v1/"+c.ID+".jpg"}, nil
 	})
@@ -80,6 +94,9 @@ func TestPostgRESTUpload(t *testing.T) {
 			order += " other"
 		}
 		req := fixture(t, order)
+		if id := os.Getenv("CRASH_ID"); id != "" {
+			req.Header.Set("Idempotency-Key", id)
+		}
 		req.Header.Set("Authorization", "Bearer "+string(token))
 		if want == 409 {
 			req.Header.Set("X-Video-SHA256",hash("wrong"))

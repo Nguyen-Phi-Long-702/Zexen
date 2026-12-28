@@ -6,6 +6,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,6 +17,80 @@ import (
 )
 
 const fixture = "24a7162f-1720-4726-a5f4-d58519d1e434"
+
+func TestCrashAtDelete(t *testing.T) {
+	if origin := os.Getenv("DELETE_FIXTURE"); origin != "" {
+		if !strings.HasPrefix(origin,"http://127.0.0.1:") {
+			t.Fatal("fixture origin")
+		}
+		d := New(config.Config{URL:origin,Key:"test"})
+		d.Trigger(false)
+		d.wg.Wait()
+		return
+	}
+	for _, after := range []bool{false,true} {
+		var removed, finished atomic.Bool
+		var deletes atomic.Int32
+		reached, resume := make(chan struct{}), make(chan struct{})
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+			switch r.URL.Path {
+			case "/rest/v1/rpc/claim_cleanup":
+				if finished.Load() {
+					_, _ = io.WriteString(w,"null")
+					return
+				}
+				_ = json.NewEncoder(w).Encode(job{ID:fixture,Token:fixture,Safe:true,Target:"AUTH_USER",AuthID:fixture,Key:"supabase/"+fixture})
+			case "/rest/v1/rpc/check_cleanup":
+				_, _ = io.WriteString(w,"true")
+			case "/rest/v1/rpc/finish_cleanup":
+				finished.Store(removed.Load())
+				_, _ = io.WriteString(w,"true")
+			case "/auth/v1/admin/users/"+fixture:
+				if r.Method=="GET" {
+					if removed.Load() {
+						w.WriteHeader(404)
+						_, _ = io.WriteString(w,`{"error_code":"user_not_found"}`)
+					} else {
+						_ = json.NewEncoder(w).Encode(map[string]string{"id":fixture})
+					}
+					return
+				}
+				if deletes.Add(1)==1 {
+					removed.Store(after)
+					close(reached)
+					<-resume
+					return
+				}
+				removed.Store(true)
+				w.WriteHeader(204)
+			}
+		}))
+		ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
+		child:=exec.CommandContext(ctx,os.Args[0],"-test.run=^TestCrashAtDelete$")
+		child.Env=append(os.Environ(),"DELETE_FIXTURE="+s.URL)
+		if err:=child.Start(); err!=nil {
+			cancel()
+			t.Fatal(err)
+		}
+		select {
+		case <-reached:
+		case <-ctx.Done():
+			cancel()
+			t.Fatal("delete not reached")
+		}
+		err:=child.Process.Kill()
+		wait:=child.Wait()
+		cancel()
+		close(resume)
+		d:=New(config.Config{URL:s.URL,Key:"test"})
+		d.Trigger(false)
+		d.wg.Wait()
+		s.Close()
+		if err!=nil || wait==nil || !finished.Load() || (deletes.Load()==1)!=after {
+			t.Fatal("delete reconciliation failed")
+		}
+	}
+}
 
 func TestCoalesceAndLimits(t *testing.T) {
 	for _, admin := range []bool{false,true} {

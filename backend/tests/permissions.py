@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import time
@@ -102,13 +103,37 @@ try:
             values('{u}','{u}','EMAIL','{u}',now()+interval '168 hours');
         select record_usage_review(jsonb_build_object('plan','Free','unit','credits','reconciled',true,
             'window_start',now()-interval '720 hours','window_end',now(),'measured_at',now(),
-            'storage_bytes',10,'actual_credits',1,'forecast_credits',2,'upload_bytes',3000000,'upload_calls',8),true,true);
+            'storage_bytes',10,'actual_credits',1,'forecast_credits',2,'upload_bytes',3000000,'upload_calls',12),true,true);
     """)
     subprocess.run(["go","test","-count=1","-race","-v","-tags=integration","-run","^TestPostgRESTUpload$",
                     "./internal/modules/videos"], check=True, env=dict(os.environ,RUNNER_JWT=jwt("service_role")))
     assert sql(f"""select video_count=1 and (select count(*) from upload_requests where user_id='{u}'
         and state='SUCCEEDED' and attempt_no=1 and (attempt_assets->0->>'calls')::int=2)=1
         from users where id='{u}'""") == ["t"]
+    binary = os.path.join(os.environ["RUNNER_TEMP"],"upload-fixture")
+    subprocess.run(["go","test","-race","-tags=integration","-c","-o",binary,"./internal/modules/videos"], check=True)
+    sql("update cleanup_jobs set next_retry_at=now()+interval '1 day'")
+    for stage in ("reserved","received","before_commit","after_commit"):
+        key = uuid.uuid4()
+        child = subprocess.run([binary,"-test.run=^TestPostgRESTUpload$"], timeout=20,
+            env=dict(os.environ,RUNNER_JWT=jwt("service_role"),KILL_STAGE=stage,CRASH_ID=str(key)))
+        assert child.returncode == -signal.SIGKILL, stage
+        published = stage == "after_commit"
+        assert sql(f"""select state, jsonb_array_length(attempt_assets), coalesce(attempt_assets->0->>'calls','0')
+            from upload_requests where request_id='{key}'""") == [
+            ("SUCCEEDED" if published else "UPLOADING")+"|1|"+("2" if stage.endswith("commit") else "0")]
+        if published:
+            assert sql(f"select video_count from users where id='{u}'") == ["2"]
+            assert sql(f"select count(*) from cleanup_jobs where public_id like 'zexen/{key}/%'") == ["0"]
+        else:
+            sql(f"update upload_requests set lease_until=now() where request_id='{key}'")
+            for _ in range(2):
+                j = json.loads(sql("select claim_cleanup()")[0])
+                assert j["safe"] and str(key) in j["public_id"]
+                assert sql(f"""select check_cleanup('{j['id']}','{j['token']}','{j['key']}',1)""") == ["t"]
+                assert sql(f"""select finish_cleanup('{j['id']}','{j['token']}','{j['key']}',1,'DESTROYED',0)""") == ["t"]
+            assert sql(f"select state,attempt_assets->0->>'resolved' from upload_requests where request_id='{key}'")==["FAILED|true"]
+        print(db,"SIGKILL",stage,"inventory and publication passed")
 finally:
     server.terminate()
     server.wait(timeout=5)

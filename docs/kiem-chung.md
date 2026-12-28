@@ -547,3 +547,53 @@ Ngày 28/12/2026, runner Ubuntu 24.04 chạy API tại `aec0d85`, thêm phép đ
 ### Bàn giao
 
 Đã kiểm chứng phạm vi PoC Ngày 9 với một mẫu, hai lượt công bố và một lượt lỗi trên runner. Dùng số đo trên cho Ngày 10–11 với giới hạn mẫu nêu trên. Có thể dùng lại bộ xác minh, adapter, inventory và GET cho Ngày 17–18. Phép dọn trên có bước SQL thủ công. Chưa có worker tự động. T03/G04 đầy đủ còn cần đo cùng feed và lexical, kiểm hủy, phát trong ứng dụng và luồng UI tích hợp. Chưa đo trên Render, chưa merge hoặc triển khai.
+
+## Ngày công 10 · Vector từ vựng và dự báo tài nguyên
+
+Ngày 28/12/2026, nhánh `feat/vector-tu-vung` từ `fceb9e3` sạch của [PR #9](https://github.com/Nguyen-Phi-Long-702/Zexen/pull/9). [PR nháp #10](https://github.com/Nguyen-Phi-Long-702/Zexen/pull/10) chỉ thay backend, kiểm tra và bằng chứng. Không sửa Android, đổi schema ứng dụng, mở quyền tải/phát, merge hoặc triển khai.
+
+### Vector và truy vấn
+
+- [Hàm Embed](../backend/internal/lib/lexical/lexical.go) nhận caption và hashtags, trả 768 số float32 của `lexical-fnv1a-v1-768` hoặc nil khi không dùng được. Đếm theo token, cộng theo thứ tự xuất hiện đầu tiên bằng float64 rồi chuẩn hóa. Mỗi lần gọi tạo bộ chuyển chữ thường riêng.
+- [Dữ liệu chuẩn](../backend/internal/lib/lexical/lexical_test.go) khóa Unicode 15.0.0, NFC/NFD tiếng Việt, İ, sigma giữa và cuối từ, Deseret ngoài BMP, số, emoji, token lặp và va chạm. Hash FNV-1a so từng bit với hằng số tính độc lập trên byte UTF-8. Kiểm mọi tọa độ và chuẩn L2 với sai số tuyệt đối 10⁻⁷. `t2` và `t80` cùng bucket 235 trái dấu. Khi đếm bằng nhau phải trả nil. Kiểm thêm UTF-8 lỗi, rỗng, 767/769 chiều, norm ≤ 10⁻⁸, NaN, ±Inf và tổng bình phương tràn.
+- **Supabase Zexen thật, dữ liệu tạm.** pgvector 0.8.2 ở schema `extensions`. Vector [0,0] có norm 0 và vẫn bằng 0 sau l2_normalize. [3,4] thành `[0.6,0.8]`. Trong 26 dòng tạm kiểu vector(768), AVG của zero và hai vector đối nhau đều có norm 0. Trung bình chuẩn hóa của 5 ID khác nhau cùng vector của token `nam` có norm 1. Không đưa trung bình zero vào cosine.
+- Cửa sổ giả định đã lọc quyền. Materialize 22 ứng viên, loại zero, contract cũ, PENDING và FAILED. Hậu tố UUID 20 xuống 01 có khoảng cách 0, tiếp theo 21 và 22 có khoảng cách 1 và 2. EXPLAIN ANALYZE ghi Seq Scan loại 4 dòng, CTE Scan 22 dòng, Limit trả 22, planning 0,399 ms và execution 2,430 ms. Một lần đo SQL, chưa bao gồm HTTP. Rollback sau từng phép thử. [Fixture CI](../backend/tests/lexical.sql) kiểm thêm giới hạn 50 với nhiều ID đồng điểm. Không có chỉ mục ANN hoặc gọi dịch vụ embedding.
+
+### Kiểm chứng trên runner
+
+[CI tại d5d4d60](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52297522054/job/161735941989) đạt trên Ubuntu 24.04 x64, Go 1.24.13. Log 119,188 giây, làm tròn 2 phút. Module, lint, vet, test với race detector (96 dòng PASS kể cả ca con, đủ ba test lexical), SQL, build và smoke đạt. PostgreSQL 16 biệt lập với pgvector 0.8.2 trong extensions ghi planning 0,241 ms, execution 0,914 ms và đúng cả hai tập ID. SQL chạy rồi rollback.
+
+[Bài đo hai luồng](../backend/cmd/api/load_test.go) dùng HTTP và xử lý multipart thật trên runner với JWKS, session và RPC giả. Hai lượt gửi lại nhận 200 sau 396,36 và 391,09 ms. Trùng chủ và luồng thứ ba trả 429. Trong cùng tiến trình, 12 lần tạo vector có p50/p95 130,534/258,224 µs. Health đầu 1,713 ms, 12 mẫu tiếp theo có p50/p95 425,583/632,090 µs. Không timeout. Cận trên p95 lập lịch 65,536 µs trên 253 mẫu.
+
+Lớn nhất trong mẫu, tính theo byte, RSS 51.793.920, HeapAlloc 3.212.944, HeapInuse 4.456.448, StackInuse 819.200. NumGC 1, PauseTotalNs 102.693 ns, tăng 0 trong cửa sổ. 20 goroutine trong mẫu, 15 sau khi kết thúc. Số đo gồm máy khách và race detector. Không suy ra RSS Render hoặc tải mới qua provider thật cùng lexical.
+
+### Dự báo 30 ngày và giới hạn mở demo
+
+Dùng đúng tải Ngày 1 trong một cửa sổ trượt gồm 21 ngày hoạt động, 10 người × 5 lượt/ngày = 1.050 lượt, 50 video mới dài trung bình 15–20 giây. Không reset sau từng tuần. MB và GB thập phân. Mẫu Ngày 9 chỉ dài 3 giây, video 1.172.565 byte và JPEG 22.588 byte. Dùng nó để tính một mốc so sánh riêng. Hai mức 3 và 5 MB là mục tiêu sau xuất.
+
+**Cloudinary Free.** Dùng một lần snapshot tài khoản Ngày 9 lúc 12:28:29 UTC ngày 28/12/2026. API báo 0,46/25 credit. Quy đổi riêng từng thành phần theo phụ lục I được (180.080.524 + 277.816.655)/10⁹ + 29/1.000 = 0,486897179 credit. Chọn số lớn hơn cho dự toán, giữ nguyên cả phần cũ trong cửa sổ để thận trọng. Chênh lệch chưa xác định, metering có độ trễ. Không cộng thêm 0,46, các snapshot trước hoặc 3.588.885 byte đã ghi trong sổ. Chưa có số đo tách từng lượt phát.
+
+Giả định mỗi lượt đọc trọn video S byte, cộng 30% cho preload và thử phát lại, một ảnh bìa T = 22.588 byte và một avatar A = 100.000 byte, chưa trừ cache. Mỗi người tải một avatar. Thử lại qua provider thêm 5 cặp tệp và 1 avatar, đã dọn bản thừa. Mỗi lần kiểm tra video đọc đủ 1 MiB. Replay chỉ xác minh tại API không phát sinh upload mới.
+
+| S (byte) | Lưu thêm GB | Delivery thêm GB | Xử lý thêm credit | Tổng gồm nền | Render proxy GB |
+|---:|---:|---:|---:|---:|---:|
+| 1.172.565 | 0,060758 | 1,786940 | 0,121 | 2,455595 | 0,066907 |
+| 3.000.000 | 0,152129 | 4,281389 | 0,121 | 5,041416 | 0,167416 |
+| 5.000.000 | 0,252129 | 7,011389 | 0,121 | 7,871416 | 0,277416 |
+| 15.000.000 | 0,752129 | 20,661389 | 0,121 | 22,021416 | 0,827416 |
+
+- Lưu thêm 50 × (S + T) + 10 × A byte. Delivery thêm 1.050 × (1,3 × S + T + A) + 55 × 1.048.576 byte. Processing gồm 55 × 2 + 11 = 121 lượt. Với S = 5 MB, T = 0,1 MB và A sát trần 5 MiB, cùng công thức cho 13,408022 credit. Nếu cleanup trễ phải tính cả byte còn lưu.
+- Chỉ phát bản gốc. Nếu tạo thêm bản H.264 720p thì cộng dung lượng bản đó và 2 × tổng ceil(giây từng bản) / 1.000. Ví dụ 3,1 + 3,1 + 15 giây cho 0,046 credit. Làm tròn tổng chỉ cho 0,044 và thiếu chi phí. Không nhân đôi delivery khi chỉ phát một bản.
+- [Fixture ngân sách](../backend/tests/usage.sql) mô phỏng cảnh báo từ 15/25, thử RPC thật trên DB biệt lập. Actual 14,999 bình thường, 15 và 19,9 cảnh báo khi forecast đúng 20. Actual 20 hoặc forecast 20,001 đóng cả hai quyền. Thiếu actual, thiếu forecast hoặc snapshot cũ 25 giờ cũng đóng. Kiểm riêng chỉ dừng upload và review hết hạn. Không thay đổi policy trên Supabase hay tạo lưu lượng để chạm trần.
+- Mức 15 MB vượt 20 credit, phải dừng. Mức 3–5 MB nằm dưới ngưỡng theo giả định. **G05 vẫn chờ** số đo corpus, avatar, cache, retry, chi phí tối ưu ngoài dự kiến, usage khác và snapshot mới đã đối soát. Không quy phần chưa biết về 0. URL CDN công khai còn có thể bị dùng ngoài app. Lease không thu hồi kết nối đang mở hay khống chế toàn bộ delivery.
+
+### Render, Supabase và Actions
+
+- **Render Hobby.** Mốc Ngày 8 là 72 MB/5 GB, 633,45/750 giờ, 16/500 phút pipeline. Theo ledger Ngày 9, phần chênh mỗi cặp là 1.196.295 − 1.195.153 = 1.142 byte. Proxy ước tính 55 × (S + T + 1.142) + 11 × (A + 1.024) byte, trong đó 1.024 là giả định overhead avatar. Dự trù thêm 100 KB/lượt cho API và request DB, 20 MB cho gọi provider, kiểm tra, health và ready. Cộng mốc cũ cho khoảng 0,364–0,474 GB ở 3–5 MB nếu cùng kỳ. Không cộng inbound client, nội dung Range tải về hoặc video phát trực tiếp từ CDN vào outbound. Chưa đo outbound thực trên Render. Cần kiểm lại kỳ, mức dùng chung, giờ chạy và ngưỡng traffic do service khởi tạo trước mở. Đánh giá lại nếu gần 3 GB.
+- **Supabase Free.** Dashboard trước thử báo Zexen 26,93/500 MB, egress 0,05/5 GB, cached 0,15/5 GB và 8/50.000 MAU. SQL đo database hiện hành 12.809.907 byte, bảng videos gồm index 163.840 byte, riêng index 147.456 byte. Dùng mốc dashboard lớn hơn, không cộng hai nguồn. Thêm 60 vector × 3.080 byte, giả định 2.100 dòng event và ledger × 2 KiB cùng 1.050 dòng khác × 1 KiB gồm phần index, tăng khoảng 5,56 MB lên 32,49 MB. Với 100 KB/lượt và 30 lần xuất DB 20 MiB, tăng 0,734 GB lên khoảng 0,784 GB egress. Chưa đo bloat, tỷ lệ nén, Auth, backup và lưu lượng khác.
+- **GitHub Pro.** Trước CI, dashboard tháng 12 ghi 0,17/18 USD compute chung, 0/2 GB lưu trữ hiển thị, 1,54 USD gross được bù đủ, phải trả 0 USD. Kho ứng dụng public dùng Ubuntu x64 tiêu chuẩn. [Android đã đo](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52241545812) verify 246,50 giây và ký 11,06 giây, làm tròn riêng thành 5 + 1 phút. Giữ giả định Ngày 1 là 100 lượt Android × 15 phút và 100 lượt backend × 3 phút, cộng 10% chạy lại thành 1.980 phút public. Backup private giả định 30 × 3 phút + 3 lượt chạy lại = 99 phút [Linux x64 2 nhân](https://docs.github.com/en/billing/reference/actions-runner-pricing), dùng 0,594 USD trong hạn mức. Nếu cùng kỳ và usage khác không đổi thì 0,764/18 USD. Không coi hạn mức còn lại là riêng của dự án.
+- Backend không xuất artifact. Dùng kích thước hai ZIP Android thực cho ba đợt ký, 3 × (12.967.345 × 24 + 13.015.766 × 168) = 7.493.594.904 byte-giờ. Backup giả định 30 × 20 MiB × 168 giờ = 105.696.460.800 byte-giờ nếu mỗi ngày chỉ giữ một bản thành công. Phân bổ theo giờ thực của từng kỳ. Phải cộng packet phục hồi, artifact khác và Packages trước cấp quota. Cache tính riêng. Chưa xác nhận dung lượng backup hoặc bằng chứng phục hồi.
+
+### Bàn giao
+
+Đạt phạm vi PoC Ngày 10 theo C08/C09/C11. Ngày 21 có thể dùng Embed, chỉ lưu READY với vector hợp lệ và đúng contract. Ngày 16/44 đối soát snapshot mới nhất với delta UTC chưa phản ánh và cam kết chưa dùng, giữ phần đã chi dù tải lỗi. Không mở lại chỉ vì sang kỳ. Phân biệt hết ngân sách upload với dừng cả phát mạng mới. Chưa đạt toàn bộ G04/G05/G07. Còn đo tải tích hợp trên host cùng feed, kiểm quyền mở lại, dữ liệu thực và chất lượng xếp hạng. Chưa mở tester.

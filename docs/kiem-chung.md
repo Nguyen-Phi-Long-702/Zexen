@@ -331,8 +331,84 @@ Ngày 28/12/2026, giờ Việt Nam. Bắt đầu từ `main` sạch tại `4c644
 - [Lượt ký abc6807](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52174436952) chạy lại 9/9 unit test, kiểm APK release và chứng thư. SHA-256 chứng thư khớp Ngày 3. [ZIP có thời hạn](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52174436952/artifacts/18001183605) có SHA-256 `a29c87cc347a08a6d3053c3f847fc6345f8c4753d242b01f0f056289c5b2e199`. APK 13.895.460 byte, SHA-256 `9944f62031e36b16d31b347026467141d5810df54df7b1f647a367725c0dba12`.
 - Đã kiểm lại SHA-256 ZIP, APK và bản cài. Gỡ hai gói thử sau khi đối chiếu checksum. Cài đè từ `14fd781` lên Pixel 4 thành công, base.apk khớp SHA-256 APK ký, versionCode 2, versionName 1.0, min 26, target 35. Bắt đầu mở Đăng nhập, thấy biểu mẫu email và nút Google. Dừng trước khi đăng nhập. Không tạo khóa mới.
 
+### Kiểm tra bổ sung trên Pixel 4, API 29
+
+[PR thử riêng](https://github.com/Nguyen-Phi-Long-702/Zexen/pull/5) xuất phát từ `8c9220b`. Lượt đầu lỗi kiểu trả về nullable khi mở tệp. [Lượt sau sửa](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52176459462) tại `ccf76b2` tạo ba MP4 SDR tổng hợp bằng FFmpeg và biên dịch gói `com.philong.zexen.boundary`. Đã đối chiếu SHA-256 ZIP với GitHub và APK cài trên máy với CI (`4d07f3f89a3f6a8532a5e0a422151dd26ed308167f469ff4f7b870916c840ddd`). Gói thử mở thẳng màn video, không có quyền Internet, camera, ghi âm hoặc đọc/ghi bộ nhớ rộng.
+
+**Biên kích thước và giải mã.** Clip cơ sở H.264 SDR 320 × 180, không âm thanh, 1 giây, 21.608 byte. Gói thử nối hộp MP4 `free` vào nguồn hoặc vào MP4 sau khi Transformer hoàn tất, trước khi ứng dụng kiểm tra. Đây là phép đo giới hạn trên tệp có kích thước xác định. Phần đệm không phải dữ liệu do encoder sinh ra. Ảnh ở bảng ghi nhận kết quả chức năng. Launcher thử này thiếu khoảng đệm thanh hệ thống của NavHost bản chính.
+
+| Ca trên máy ảo | Kết quả quan sát |
+|---|---|
+| Nguồn 104.857.600 byte | Chấp nhận. MP4 436.115 byte, H.264 SDR 320 × 180, 1.000.000 µs, moov kết thúc ở byte 788, JPEG 11.556 byte. |
+| Nguồn 21.608 byte qua pipe | Độ dài khai báo −1. MP4 khớp bản xuất từ nguồn có đệm 100 MiB, SHA-256 `9383702e9250ac16cdd6764296108d96cdffc3f095649602d4b81e59379abec2`. |
+| [Nguồn 104.857.601 byte](android/video-source-over.png) | Khi khai báo độ dài, dừng ở bước đọc. Khi nhà cung cấp thử truyền qua pipe với độ dài −1, đếm byte rồi chặn. Cả hai trả LIMIT và cache trống. |
+| [Đầu ra 52.428.800 byte](android/video-output-50.png) | Từ MP4 435.572 byte. Đọc lại H.264 SDR, 320 × 180, 0°, 916.666 µs, moov kết thúc ở byte 788. JPEG 11.543 byte. Cả hai chỉ đọc. |
+| [Đầu ra 52.428.801 byte](android/video-output-over.png) | Từ MP4 435.572 byte. Trả OUTPUT_SIZE trước bước ảnh bìa, hướng dẫn chọn clip ngắn hơn, cache trống. |
+| [MP4 H.264 SDR 8192 × 4320](android/video-decoder.png) | FFprobe xác nhận 1 giây, 2.945.759 byte. MediaExtractor đọc được một track AVC, transfer 3. MediaCodecList không tìm được decoder cho cấu hình này. Trả UNSUPPORTED, có nút chọn lại, cache trống. |
+| MP4 AV1 SDR 192 × 108 | FFprobe xác nhận 1 giây, 6.587 byte. MediaExtractor đọc được video/av01, transfer 3. Decoder null, trả UNSUPPORTED và xóa thư mục tạm. |
+
+Đo bằng sha256sum trong gói thử, SHA-256 của MP4 đúng 50 MiB khớp kết quả ứng dụng `e49bdd68d875ba0d8fad39a17422b9f1733261650432ecd7402bc4978f2ecdba`. SHA-256 JPEG `28919373dcbb4ff25b7480d9bc86a61f63b284d5b67a448ab79f04467e806b53`.
+
+**Hết chỗ trong lúc ghi.** Dùng `StorageManager.openProxyFileDescriptor` để trả ENOSPC khi ghi vào tệp ảo. Khi muxer xử lý mẫu thứ tư (3.132 byte), chuỗi lỗi là ExportException → MuxerException → IOException → errno 28 ở bước EXPORT. Khi ghi 11.556 byte JPEG, nhận IOException → errno 28 ở bước COVER. Cả hai báo SPACE, đã xóa thư mục xuất và kiểm tra cache trống. Không làm đầy phân vùng dữ liệu của thiết bị.
+
+[Gói thử tiếp theo](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52177720933) tại `51bbaf9` có cùng safeDrawingPadding với NavHost bản chính. SHA-256 APK đã đối chiếu `ad578fbeaa0338b7c9a18017985313ce02ec1e0b0b3793487fd138690d6a4984`. Giới hạn ghi chỉ áp dụng một lần. Khi gặp ENOSPC ở bước EXPORT, đã thấy thông báo giải phóng bộ nhớ, cache trống. Nhấn [Thử lại](android/video-retry.png) xuất được MP4 436.115 byte với SHA-256 như dòng pipe, JPEG 11.556 byte, chất lượng 92, mốc trích 500.000 µs cho video 1 giây.
+
+**Quyền tạm của DocumentsUI.** Gói thử yêu cầu trực tiếp ACTION_OPEN_DOCUMENT với bộ lọc video. Đã xác nhận intent và PickActivity của Android. Pixel 4 còn Photo Picker của Google Play Services nên chưa đo nhánh tự chọn fallback của AndroidX khi không có picker.
+
+1. Chọn `silent.mp4` 126.456 byte từ bộ tổng hợp. Quyền đọc trả 0. Xuất MP4 H.264 SDR 640 × 360, 0°, không tiếng, moov đến byte 1.509, MP4 1.126.856 byte, JPEG 23.569 byte. Sau khi buộc dừng và mở lại gói thử, quyền vẫn trả 0.
+2. Gỡ đúng gói thử sau khi xác thực SHA-256, cài bản thử kế tiếp và cấp lại riêng chuỗi URI mẫu, không cấp quyền. Kiểm tra trả −1. ContentResolver ném SecurityException, ứng dụng trả READ, dọn cache và hiện [Cần chọn lại video](android/video-uri-denied.png).
+3. Nhấn Chọn video khác, [chọn lại cùng tệp](android/video-reselect.png). Quyền trở lại 0. MP4 có SHA-256 `773a58f804ad3de2067a4361752c7f19225b79be0d82082b1dd7678f23717f58`, trùng lần đầu, JPEG trích ở 1.000.000 µs. Chỉ gói thử lưu URI cục bộ cho phép đo.
+
+**Sai lệch phát hiện khi kiểm lại.** Nguồn silent.mp4 dài 3 giây. Hai lượt qua DocumentsUI cho 2.958.333 µs. Lượt mở lại khi còn quyền cho 2.833.333 µs. Đọc bảng stsz trên Pixel 4 sau chọn lại thấy 68 mẫu hình so với 72 của nguồn. Với clip nhiễu 1280 × 720, 4 hình/giây, 2.718.039 byte, OMX.google.h264.encoder báo lỗi 0x80001001. Ứng dụng trả EXPORT và dọn cache trước khi tạo ảnh bìa.
+
+### Kiểm lại khung hình và chất lượng ảnh bìa
+
+Sau khi Pixel 4 khởi động lại, cache của phép thử video50 tại `51bbaf9` còn MP4 52.428.800 byte và JPEG 11.556 byte, đều chỉ đọc. Bảng mdhd cho 90.000 đơn vị trên thang 90.000, đủ 1 giây. Bảng stsz chỉ có 8 mẫu hình của nguồn 12 hình. Log hoàn tất lần này không còn. Thời lượng khớp chưa đủ để xác nhận giữ nguyên khung hình.
+
+[Gói đo khung hình](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52179398009) tại `b2be0a4`, SHA-256 APK `1ce2067b5e3a0b6a3df728c37aff5cff1c2f759f2dd430d9e32f1679909b4979`. Đối chiếu cùng tệp tổng hợp silent.mp4 có SHA-256 `b042e61030f6f9e6983033697495aa2fedfc7972d50236a2fd35c51ad78fc249`. Đếm bằng MediaExtractor ở nguồn và đầu ra. Cùng encoder OMX.google.h264.encoder, H.264 SDR 640 × 360, mỗi lượt thành công dài 3 giây, mốc mẫu cuối 2.958.333 µs. Xác định decoder đang chạy qua MediaCodec, tách riêng kết quả tìm codec khả dụng trước xuất.
+
+| Decoder | Khung nguồn → xuất | MP4 / JPEG (byte) | Kết thúc moov (byte) |
+|---|---:|---:|---:|
+| OMX.android.goldfish.h264.decoder mặc định | 72 → 68 | 1.127.385 / 23.147 | 1.509 |
+| OMX.google.h264.decoder khi ưu tiên phần mềm trong gói thử | 72 → 72 | 1.170.271 / 22.835 | 1.549 |
+
+Lượt mặc định đầu tiên trả EXPORT, log có timeout khi giải phóng trình phát, cache trống. Bảng ghi lượt đối chứng chạy lại thành công. [Bản sửa](https://github.com/Nguyen-Phi-Long-702/Zexen/pull/6) xếp riêng bộ giải mã H.264 Goldfish sau các lựa chọn khác. Khi chỉ có Goldfish, nó vẫn có thể được chọn.
+
+Thử riêng bước tạo ảnh bìa bằng MP4 nhiễu đã có sẵn, bỏ qua Transformer trong gói đo. Trích ở 500.000 µs, JPEG chất lượng 92 và 82 lần lượt 704.800 và 574.318 byte nên bị loại. Chất lượng 72 đạt 500.434 byte, dưới 524.288 byte. Tệp chỉ đọc, SHA-256 `553edd48d53227fcf6cc1f2c5eaf893c43e3c7e0cf5661d2b4daaf276501f741`. Không tính lượt này là xuất video thành công.
+
+### Kết quả sau khi sửa lựa chọn decoder
+
+[CI của PR](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52234963470) và [CI main](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52235974643) tại `8e07493` đều qua lint, 9/9 unit test và build release. [Gói kiểm lại](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52235055857) đối chiếu thư mục Android với commit này trước khi gắn bộ đo. APK thử có SHA-256 `152b4bed2261eeadcf6d4f56783c3890ff181288cef4c69141f41ab05b5c9e7f`, khớp CI và bản cài. Không bật chế độ ép dùng phần mềm. MediaCodec xác nhận Transformer chọn OMX.google.h264.decoder cho hai clip H.264 dưới đây.
+
+- [Clip 3 giây](android/video-frames.png) giữ 72/72 khung, mốc cuối 2.958.333 µs, moov đến byte 1.549. MP4 1.170.271 byte, SHA-256 `4ee60d07b9ccd118a9dc91b333b593958c0374478bec81bd5cc0e156a7ca5011`, trùng đầu ra đối chứng dùng decoder phần mềm. JPEG 22.835 byte ở 1 giây, SHA-256 `0f490943ef09c045f68bf108b327df8b941fee6e6525e3b233493dbcc568a662`.
+- [Clip 1 giây](android/video-frames-50.png) giữ 12/12 khung, mốc cuối 916.666 µs, moov đến byte 828. MP4 462.439 byte đệm đến 52.428.800 byte, SHA-256 `12ab8828f5e18eeec4c44299a61dc9483b0a8a6f9b1274f80467bd4e4792f576`. JPEG 11.477 byte ở 0,5 giây, SHA-256 `cb7b87c201af906e67ac62a42e73e8def41daef6b13cb2afa987b8803728ad53`. Cùng MP4 đệm đến 52.428.801 byte trả OUTPUT_SIZE và cache trống.
+- Clip nhiễu vẫn gặp lỗi 0x80001001 của encoder sau khi đổi decoder. Ứng dụng báo EXPORT, không trả bản sẵn sàng, cache trống. Chưa xuất thành công clip này trên Pixel 4.
+- [Video dọc có AAC](android/video-frames-portrait.png) từ 810 × 1440 xuống 720 × 1280, 5 giây, rotation 90°, MP4 1.670.760 byte, JPEG 63.020 byte, moov đến byte 5.434. Track đầu của bản xuất là âm thanh (236 mẫu). Đối chiếu bảng stsz của track vide cho 120 mẫu hình, bằng nguồn. Clip rotate90.mp4 không tiếng giữ 72/72 khung, 3 giây, 360 × 640, rotation 90°, moov đến byte 1.549, MP4 1.172.565 byte và JPEG 22.588 byte.
+- Trước [lượt ký](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52236426468), sao lưu ZIP cũ nhất `17989554293` ngoài Git, kiểm SHA-256 `79dc2c159c2a377faa0c370eeffaaa0641f37944d9a040cd7ed8cf79bc6a5fc4` khớp rồi mới xóa artifact đó. ZIP mới `18027325052` khớp SHA-256 `85c4afcefc89d5291b06e63b43776a02814212e2c32cbd2dcba26cb5ffae5680`. APK ký của `8e07493` có 13.895.460 byte, SHA-256 `f16d001b542db94b414be6fb90016955cf3ef06c2fac6d9c67a5e48dda9aca7e`, chưa cài bản này.
+
+### Kiểm tra WebM sau khi đổi decoder
+
+Gói thử trên mã `8e07493` vẫn dùng OMX.android.goldfish.vp9.decoder cho vp9.webm. Cùng nguồn 257.569 byte, SHA-256 `0d1df6c9f4cf7204253bd8df36a4b4e44ca6db5946cd35cc3272f9279e88ed48`. Cấu hình mặc định giữ 68/72 khung hình, 2.916 ms. Khi chọn OMX.google.vp9.decoder, giữ 72/72 khung, mốc cuối 2.958.000 µs, thời lượng 2.999 ms. [PR sửa WebM](https://github.com/Nguyen-Phi-Long-702/Zexen/pull/7) xếp các decoder video Goldfish sau lựa chọn khác, giữ thứ tự codec âm thanh.
+
+[CI của PR](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52239836597) tại `87a2318` qua lint, 9/9 unit test và build release. [Gói thử](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52239925872) đối chiếu mã Android với commit này và chọn track theo MIME video để đếm khung. SHA-256 APK khớp bản cài `8ecd2114a069d3271c7d9083f836c9124b81aef94853be3e462433a5164bb8b0`. Các lượt sau dùng lựa chọn decoder của ứng dụng.
+
+- [WebM VP9](android/video-frames-vp9.png) giữ 72/72 khung, mốc cuối 2.958.000 µs, xuất H.264 SDR 640 × 360, 2.999 ms, không tiếng, moov đến byte 1.925. MP4 1.019.350 byte, SHA-256 `3f14b5d95d904e77b04162ccfdf2263a8aaacd2aea53184e72a6d24527db5f7b`. JPEG 25.423 byte ở 1 giây, SHA-256 `18034197cd83b4f97d31da928a738177034ff94a147b9650abdc70b968c18477`.
+- H.264 silent.mp4 giữ 72/72 khung và 3 giây. MP4 1.170.271 byte có SHA-256 trùng lượt sau sửa H.264. JPEG 22.835 byte.
+- WebM VP9 320 × 240 giữ 24/24 khung, mốc cuối 958.000 µs. MP4 H.264 SDR 999 ms, 555.630 byte, moov đến byte 1.091. JPEG 14.250 byte trích tại 499.500 µs.
+- Clip dọc có AAC giữ 120/120 khung, mốc cuối 4.958.333 µs. Đầu ra 720 × 1280, rotation 90°, 5.000 ms, 1.670.760 byte, moov đến byte 5.434. JPEG 63.020 byte.
+- Clip 60 giây giữ 1.440/1.440 khung, mốc cuối 59.958.333 µs. MP4 320 × 180, 60.000 ms, 10.501.569 byte, moov đến byte 17.968. JPEG 11.065 byte.
+- Xuất lại clip 60 giây rồi xác nhận bỏ khi đã có MP4 dở 1.605.972 byte. Lúc 13:43:57, Transformer và ExoPlayer ghi Release, dịch vụ quản lý tài nguyên Android ghi removeResource cho cả hai codec của tiến trình. Thư mục xuất đã xóa, cache vẫn trống sau khi về màn chọn. SHA-256 nguồn trước và sau trùng nhau.
+
+### APK sau khi sửa WebM
+
+- [CI main](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52241025655) và [lượt ký](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52241545812) tại `87a2318` qua lint, 9/9 unit test và build release. Trước khi ký có ba APK còn hạn. Bản sao ngoài Git `Zexen-14fd781.zip` khớp SHA-256 `6ba9f12def86599a3c4b41e57723084e82ab651e8bc5b17819a7f4d6e0ac85aa` với GitHub trước khi xóa artifact cũ nhất `17998678775`. Đã xác nhận còn hai bản cũ.
+- [ZIP có thời hạn](https://github.com/Nguyen-Phi-Long-702/Zexen/actions/runs/52241545812/artifacts/18028048924) khớp SHA-256 `b726d167c952b2cb1dd22918ede9a3c680c5afaad9ad914a4f25287358e4ee73`. Kiểm chữ ký v2, v3 và chứng thư thành công. APK 13.895.460 byte, SHA-256 `474a5d9ba1ee49da3a8f766960b145817427c38175c8a373e3ce1e07c436c362` khớp CI, bản tải và base.apk sau cài đè từ `abc6807`. Version 1.0 (2), min 26, target 35. Bắt đầu mở được Đăng nhập với email, mật khẩu và nút Google. Không nhập thông tin đăng nhập.
+- Đã gỡ gói thử sau khi kiểm SHA-256. PR thử đóng không hợp nhất. Hai PR sửa decoder đã vào main bằng fast-forward. Mã đo và workflow thử chỉ ở nhánh thử.
+
 ### Bàn giao và giới hạn
 
+- Cặp tệp tổng hợp rotate90.mp4 sau sửa H.264 lưu ngoài Git trong `Xuat-8e07493`. Đã kiểm SHA-256 của bản sao với máy ảo. MP4 `2557dca326558ca040717800799da775ef27ce9c75c17603e9e48b3bd90fa6c3`, JPEG `b2222d9ac980252d555860e0cb7e7271d168850239d09c4eee87461028bd6ba8`. Ảnh bìa 360 × 640 hiện mốc 1 giây.
+- Kiểm lại [lỗi không hỗ trợ ở chế độ tối](android/video-unsupported-dark.png) trên gói thử của `8e07493`. Chữ và nút chọn lại rõ, biểu tượng thanh trạng thái hệ thống có độ tương phản thấp. Đã trả máy về chế độ sáng.
 - Clip tổng hợp và cặp tệp đã đo dùng cho PoC kế tiếp. Bản chính chỉ chuẩn bị tại máy sau đăng nhập. Chưa chạy proxy, xác minh server, Range, CDN, upload hay publish. Không coi fast-start tại máy là bằng chứng server đạt. Chưa chuyển ngày.
-- **Ngày 7 chưa đủ bằng chứng nghiệm thu.** Biên 50 MiB có unit test, chưa có tệp được encoder tạo đúng 50 MiB và vượt 1 byte. Chưa kiểm đầy đĩa thật giữa lúc ghi, URI cloud/mất quyền, thiết bị bắt buộc dùng ACTION_OPEN_DOCUMENT hoặc codec thiếu trong container hợp lệ. Hai APK thử tách biệt không chứng minh luồng từ phiên thật trên bản ký. Chưa so ảnh cùng trạng thái với demo kết xuất. Chưa dùng điện thoại vật lý theo chỉ định.
+- **Ngày 7 chưa đủ bằng chứng nghiệm thu.** Không đăng nhập theo chỉ định nên chưa đi từ phiên hợp lệ đến màn media trên bản ký. Chưa so ảnh cùng trạng thái với demo đã kết xuất. Kiểm tra trên Pixel 4 giả lập theo yêu cầu. Tệp biên dùng hộp đệm, lỗi ghi dùng bộ nhớ ảo, nguồn không khai báo độ dài dùng pipe nội bộ. Chưa kiểm phân vùng đầy thật, URI của dịch vụ cloud thật hoặc thiết bị thiếu Photo Picker để quan sát tự chuyển sang ACTION_OPEN_DOCUMENT.
 - Mẫu gốc lưu ngoài repo, có thể dùng lại để kiểm hiệu năng và tương thích. Duy trì trạng thái chờ T03/G04 cho đến khi có bằng chứng tương ứng. Không mở tester.

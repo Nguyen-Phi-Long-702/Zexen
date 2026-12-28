@@ -31,7 +31,8 @@ for i,u in enumerate(users):
 
 review = """select record_usage_review(jsonb_build_object('plan','Free','unit','credits','reconciled',true,
     'window_start',now()-interval '720 hours','window_end',now(),'measured_at',now(),
-    'storage_bytes',10,'actual_credits',1,'forecast_credits',2,'upload_bytes',3000000,'upload_calls',8),true,true)"""
+    'storage_bytes',10,'actual_credits',1,'forecast_credits',2,'upload_bytes',3000000,'upload_calls',8,
+    'reflected_calls',2),true,true)"""
 
 
 def race(queries):

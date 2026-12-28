@@ -96,6 +96,7 @@ func TestInspect(t *testing.T) {
 	defer func() { client.Transport = old }()
 	f, m, _, v, cover := sample()
 	v.Audio = &Codec{}
+	v.Duration = 60
 	data := bytes.Join([][]byte{f, m, box("mdat", make([]byte, window))}, nil)
 	v.Bytes = int64(len(data))
 	valid := fmt.Sprintf("bytes 0-1048575/%d", v.Bytes)
@@ -135,6 +136,8 @@ func TestInspect(t *testing.T) {
 		func(a, b *Asset) { a.Video = &Codec{"hevc"} },
 		func(a, b *Asset) { a.Audio = &Codec{"opus"} },
 		func(a, b *Asset) { a.Duration = 60.01 },
+		func(a, b *Asset) { a.Duration = 60.001 },
+		func(a, b *Asset) { a.Duration = 0 },
 		func(a, b *Asset) { a.Height = 1281 },
 		func(a, b *Asset) { b.Format = "png" },
 		func(a, b *Asset) { b.Width++ },

@@ -86,6 +86,24 @@ try:
     assert sql("""select not exists(select from users where role='admin')
         and not exists(select from videos where view_count=700)
         and not exists(select from app_auth_challenges where nonce_hash=repeat('f',64))""") == ["t"]
+    u = "24a7162f-1720-4726-a5f4-d58519d1e434"
+    sql(f"""
+        insert into auth.users(id) values('{u}');
+        insert into users(id,username,display_name,admitted_at,notice_version,notice_accepted_at)
+            values('{u}','api_fixture','Test',now(),'poc-email-v1',now());
+        insert into app_auth_bindings(user_id,provider,provider_subject,provenance)
+            values('{u}','EMAIL','{u}','ADMIN_REVIEW');
+        insert into app_sessions(session_id,user_id,provider,provider_subject,expires_at)
+            values('{u}','{u}','EMAIL','{u}',now()+interval '168 hours');
+        select record_usage_review(jsonb_build_object('plan','Free','unit','credits','reconciled',true,
+            'window_start',now()-interval '720 hours','window_end',now(),'measured_at',now(),
+            'storage_bytes',10,'actual_credits',1,'forecast_credits',2,'upload_bytes',3000000,'upload_calls',8),true,true);
+    """)
+    subprocess.run(["go","test","-count=1","-race","-v","-tags=integration","-run","^TestPostgRESTUpload$",
+                    "./internal/modules/videos"], check=True, env=dict(os.environ,RUNNER_JWT=jwt("service_role")))
+    assert sql(f"""select video_count=1 and (select count(*) from upload_requests where user_id='{u}'
+        and state='SUCCEEDED' and attempt_no=1 and (attempt_assets->0->>'calls')::int=2)=1
+        from users where id='{u}'""") == ["t"]
 finally:
     server.terminate()
     server.wait(timeout=5)

@@ -17,7 +17,6 @@ import (
 	"zexen/internal/lib/apperror"
 	"zexen/internal/lib/cloudinary"
 	"zexen/internal/lib/supabase"
-	"zexen/internal/middleware"
 	"zexen/internal/modules/auth"
 )
 
@@ -60,7 +59,7 @@ type attempt struct {
 
 func (a *attempt) call(ctx context.Context, name string, extra map[string]any) (reply, *problem) {
 	extra["p_user_id"], extra["p_request_id"] = a.actor.UserID, a.key
-	if name != "fail_upload" {
+	if name != "fail_upload" && name != "upload_progress" {
 		extra["p_session_id"] = a.actor.SessionID
 	}
 	if name != "reserve_upload" {
@@ -130,6 +129,7 @@ func (a *attempt) file(ctx context.Context, part *multipart.Part, name string, m
 	go func() {
 		defer close(done)
 		asset, spent, err = a.send(ctx, a.cfg, resource, id, size, reader, a.progress)
+		_ = reader.Close()
 		if err != nil {
 			closePipe()
 			a.interrupt()
@@ -158,6 +158,15 @@ func (a *attempt) file(ctx context.Context, part *multipart.Part, name string, m
 		a.meter.Video = &asset
 	} else {
 		a.meter.Thumbnail = &asset
+	}
+	if failure == nil {
+		result, problem := a.call(ctx, "upload_progress", map[string]any{"p_result": a.meter})
+		if problem != nil {
+			return problem
+		}
+		if result.Code != "OK" {
+			return unavailable
+		}
 	}
 	return failure
 }
@@ -257,9 +266,10 @@ func (a *attempt) run(w http.ResponseWriter, r *http.Request) (reply, *problem) 
 	timer := time.AfterFunc(30*time.Second, func() { cancel(context.DeadlineExceeded) })
 	a.progress = func() { timer.Reset(30 * time.Second) }
 	defer timer.Stop()
+	body := r.Body
 	a.interrupt = sync.OnceFunc(func() {
 		_ = ctrl.SetReadDeadline(time.Now())
-		_ = r.Body.Close()
+		_ = body.Close()
 	})
 	r.Body = http.MaxBytesReader(w, incoming{r.Body, a.progress}, maxBody)
 	stopped := make(chan struct{})
@@ -306,7 +316,14 @@ func (a *attempt) run(w http.ResponseWriter, r *http.Request) (reply, *problem) 
 	return res, failure
 }
 
-func Upload(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
+func Upload(cfg config.Config) http.HandlerFunc {
+	return uploadHandler(cfg, cloudinary.Upload, cloudinary.Inspect)
+}
+
+func uploadHandler(cfg config.Config,
+	send func(context.Context, config.Config, string, string, int64, io.Reader, func()) (cloudinary.Asset, int64, error),
+	inspect func(context.Context, string, cloudinary.Asset, cloudinary.Asset) (cloudinary.Delivery, error),
+) http.HandlerFunc {
 	var mu sync.Mutex
 	active := make(map[string]bool)
 	guard := auth.Guard(cfg, func(w http.ResponseWriter, r *http.Request, p auth.Principal) {
@@ -329,12 +346,9 @@ func Upload(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
 			apperror.Write(w, 422)
 			return
 		}
-		wait := limiter.ReserveUpload(p.UserID, "VIDEO", key)
-		if !middleware.Allow(w, wait, "UPLOAD_RATE_LIMITED") {
-			return
-		}
+		// Chỉ RPC biết khóa nào thực sự tạo ý định mới, kể cả sau restart.
 		a := attempt{cfg: cfg, actor: p, key: key,
-			send: cloudinary.Upload, inspect: cloudinary.Inspect}
+			send: send, inspect: inspect}
 		res, failure := a.run(w, r)
 		if failure != nil {
 			var details any
@@ -360,6 +374,8 @@ func Upload(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 		defer cancel()
+		deadline, _ := ctx.Deadline()
+		_ = http.NewResponseController(w).SetWriteDeadline(deadline)
 		guard(w, r.WithContext(ctx))
 	}
 }

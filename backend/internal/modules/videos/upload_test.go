@@ -140,6 +140,11 @@ func TestUploadFlow(t *testing.T) {
 					t.Error("RPC body")
 				}
 				switch strings.TrimPrefix(r.URL.Path, "/rest/v1/rpc/") {
+				case "upload_progress":
+					if args.Result.Calls != int(called.Load()) || args.Result.Spent <= 0 {
+						t.Error("checkpoint mismatch")
+					}
+					_, _ = io.WriteString(w, `{"code":"OK"}`)
 				case "upload_access":
 					if tc.name == "closed" || tc.name == "notice" {
 						_, _ = fmt.Fprintf(w, `{"code":"%s"}`, tc.code)
@@ -236,6 +241,26 @@ func TestUploadFlow(t *testing.T) {
 }
 
 func TestUploadBoundaries(t *testing.T) {
+	for _, size := range []int64{maxVideo, maxThumbnail} {
+		prefix := video
+		if size == maxThumbnail {
+			prefix = thumb
+		}
+		source := func(extra int64) io.Reader {
+			return io.MultiReader(strings.NewReader(prefix), io.LimitReader(zeroStream{}, size-int64(len(prefix))+extra))
+		}
+		h := sha256.New()
+		if _, err := io.Copy(h, source(0)); err != nil {
+			t.Fatal(err)
+		}
+		for _, extra := range []int64{0, 1} {
+			out := new(byteCounter)
+			f := copyPart(out, source(extra), size, size, hex.EncodeToString(h.Sum(nil)))
+			if int64(*out) != size || extra == 0 && f != nil || extra == 1 && (f == nil || f.code != "FILE_TOO_LARGE") {
+				t.Fatalf("cap %d extra %d", size, extra)
+			}
+		}
+	}
 	for _, value := range []string{"", "0", "01", "-1", "+1", " 1", "1,1", "52428801"} {
 		h := http.Header{}
 		h.Set("X-Video-SHA256", hash(video))
@@ -256,6 +281,20 @@ func TestUploadBoundaries(t *testing.T) {
 			t.Fatalf("declaration %d", tc.declared)
 		}
 	}
+}
+
+type zeroStream struct{}
+
+func (zeroStream) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+type byteCounter int64
+
+func (n *byteCounter) Write(p []byte) (int, error) {
+	*n += byteCounter(len(p))
+	return len(p), nil
 }
 
 func TestUploadIdle(t *testing.T) {

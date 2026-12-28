@@ -99,6 +99,28 @@ begin
             'thumbnail_url','https://res.cloudinary.com/fixture/image/upload/fl_original/v2/'||
                 (attempt_assets->1->'thumbnail'->>'public_id')||'.jpg')) into meter
         from public.upload_requests where request_id=k;
+    for i in 1..6 loop
+        begin
+            case i
+                when 1 then update public.app_sessions set revoked_at=now() where session_id=s;
+                when 2 then update public.users set is_banned=true where id=u;
+                when 3 then update public.users set account_status='DELETING' where id=u;
+                when 4 then
+                    delete from public.app_sessions where user_id=u;
+                    update public.app_auth_bindings set provider_subject=gen_random_uuid()::text where user_id=u;
+                when 5 then update public.upload_requests set lease_until=now() where request_id=k;
+                when 6 then update public.videos set status='DELETED' where upload_request_id=k;
+            end case;
+            result := public.complete_upload(u,s,k,token,meter);
+            if result->>'code' is distinct from (case when i<=4 then 'ACCESS_NOT_AVAILABLE' else 'STALE_UPLOAD' end)
+                or exists(select from public.videos where upload_request_id=k and status='PUBLISHED')
+                or (select count(*) from public.cleanup_jobs where public_id like '%'||token||'%')<>2 then
+                raise exception 'unguarded commit %',i;
+            end if;
+            raise sqlstate 'Z0001';
+        exception when sqlstate 'Z0001' then null;
+        end;
+    end loop;
     if token is null or public.complete_upload(u,s,k,token,meter)->>'code' is distinct from 'DONE'
         then raise exception 'retry'; end if;
     if public.complete_upload(u,s,k,null,null)->>'status' is distinct from 'PUBLISHED'

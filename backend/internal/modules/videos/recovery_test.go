@@ -47,7 +47,7 @@ func TestRestartBeforeCommit(t *testing.T) {
 	commit := make(chan struct{}, 1)
 	db := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch strings.TrimPrefix(r.URL.Path, "/rest/v1/rpc/") {
-		case "upload_access":
+		case "upload_access", "upload_progress":
 			_, _ = io.WriteString(w, `{"code":"OK"}`)
 		case "reserve_upload":
 			if claims.Add(1) == 1 {

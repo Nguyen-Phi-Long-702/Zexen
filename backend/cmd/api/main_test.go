@@ -139,3 +139,39 @@ func TestDependencyTimeout(t *testing.T) {
 		t.Fatalf("got %d in %v", w.Code, d)
 	}
 }
+
+func TestSessionRoutes(t *testing.T) {
+	h := server(config.Config{}).Handler
+	const body = `{"session_id":"11111111-1111-4111-8111-111111111111","refresh_token":"secret"}`
+	for _, tc := range []struct {
+		path, data string
+		want       int
+	}{
+		{"logout", "", 401},
+		{"logout", "{}", 422},
+		{"refresh", body, 503},
+		{"refresh", body+"{}", 400},
+		{"refresh", strings.Replace(body, "refresh_token", "Refresh_token", 1), 422},
+		{"refresh", strings.Replace(body, "\"secret\"", "null", 1), 422},
+		{"refresh", strings.Replace(body, "\"secret\"", "4", 1), 422},
+		{"refresh", body[:len(body)-1]+`,"refresh_token":"extra"}`, 422},
+		{"refresh", body[:len(body)-1]+`,"notice_version":"old"}`, 422},
+		{"refresh", body[:len(body)-1]+`,"provider":"EMAIL"}`, 422},
+		{"refresh?who=me", body, 422},
+		{"refresh?"+strings.Repeat("a", 4097), body, 414},
+		{"refresh", body+strings.Repeat(" ", 65536-len(body)), 503},
+		{"refresh", body+strings.Repeat(" ", 65537-len(body)), 413},
+	} {
+		r := httptest.NewRequest("POST", "/api/v1/auth/"+tc.path, strings.NewReader(tc.data))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(sessionWriter{w}, r)
+		if w.Code != tc.want || !strings.Contains(w.Body.String(), "request_id") ||
+			strings.Contains(w.Body.String(), "secret") || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("expected %d got %d", tc.want, w.Code)
+		}
+	}
+}
+
+type sessionWriter struct{ *httptest.ResponseRecorder }
+
+func (sessionWriter) SetReadDeadline(time.Time) error { return nil }

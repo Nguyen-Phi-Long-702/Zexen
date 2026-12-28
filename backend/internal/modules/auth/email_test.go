@@ -44,6 +44,9 @@ type fixture struct {
 	challenge atomic.Value
 	consumed atomic.Bool
 	exchanges atomic.Int32
+	revoked atomic.Bool
+	signouts atomic.Int32
+	active atomic.Int32
 }
 
 func fake(t *testing.T, mode string) *fixture {
@@ -91,6 +94,10 @@ func (f *fixture) token(change string) string {
 
 func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
+	if strings.HasPrefix(f.mode, "session:") {
+		f.serveSession(t, w, r)
+		return
+	}
 	key := "admin"
 	if path == "/auth/v1/token" || path == "/auth/v1/.well-known/jwks.json" {
 		key = "public"
@@ -148,12 +155,12 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 			write(200, "{}")
 			return
 		}
-		a := account{owner, "test@example.invalid", []identity{{"email", sub, owner}}}
+		a := account{owner, "test@example.invalid", []identity{{"email", sub, "", owner}}}
 		if f.mode == "google-only" {
 			a.Identities[0].Provider = "google"
 		}
 		if f.mode == "linked" {
-			a.Identities = append(a.Identities, identity{"google", uid, owner})
+			a.Identities = append(a.Identities, identity{"google", uid, "", owner})
 		}
 		_ = json.NewEncoder(w).Encode(a)
 	case "/rest/v1/rpc/admit_user", "/rest/v1/rpc/open_app_session":

@@ -49,6 +49,7 @@ type session struct {
 type identity struct {
 	Provider string `json:"provider"`
 	ID       string `json:"identity_id"`
+	Subject  string `json:"id"`
 	UserID   string `json:"user_id"`
 }
 

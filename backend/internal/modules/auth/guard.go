@@ -100,11 +100,17 @@ func sessionUser(ctx context.Context, cfg config.Config, p Principal) (user, int
 	return *u, 0
 }
 
+func bearer(r *http.Request) (string, bool) {
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	return token, ok && token != "" && !strings.ContainsAny(token, " \t,") &&
+		strings.EqualFold(scheme, "Bearer") && len(r.Header.Values("Authorization")) == 1
+}
+
 func Guard(cfg config.Config, next func(http.ResponseWriter, *http.Request, Principal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
-		scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-		if !ok || !strings.EqualFold(scheme, "Bearer") || len(r.Header.Values("Authorization")) != 1 {
+		token, ok := bearer(r)
+		if !ok {
 			apperror.WriteCode(w, 401, "INVALID_TOKEN", nil)
 			return
 		}

@@ -187,15 +187,7 @@ func exchangeGoogle(ctx context.Context, w http.ResponseWriter, cfg config.Confi
 		apperror.Write(w, 503)
 		return
 	}
-	var a struct {
-		ID         string `json:"id"`
-		Email      string `json:"email"`
-		Identities []struct {
-			UserID   string `json:"user_id"`
-			Provider string `json:"provider"`
-			Subject  string `json:"id"`
-		} `json:"identities"`
-	}
+	var a account
 	if supabase.Admin(ctx, cfg, "GET", adminUsers+"/"+p.UserID, nil, &a) != nil {
 		apperror.Write(w, 503)
 		return

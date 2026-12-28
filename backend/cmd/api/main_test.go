@@ -76,6 +76,7 @@ func TestProbes(t *testing.T) {
 		t.Fatal("anonymous upload")
 	}
 	probe(cfg, "health", 200, `{"status":"ok"}`)
+	probe(cfg, "uploads/24a7162f-1720-4726-a5f4-d58519d1e434", 401, "INVALID_TOKEN")
 	probe(cfg, "feed", 404, "NOT_FOUND")
 	probe(cfg, "ready?x=a", 422, "VALIDATION_ERROR")
 	probe(config.Config{URL: db.URL}, "ready", 503, "SERVICE_UNAVAILABLE")

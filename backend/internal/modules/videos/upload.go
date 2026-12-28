@@ -39,10 +39,12 @@ type reply struct {
 }
 
 type usage struct {
-	Spent     int64             `json:"spent_bytes"`
-	Calls     int               `json:"calls"`
-	Video     *cloudinary.Asset `json:"video,omitempty"`
-	Thumbnail *cloudinary.Asset `json:"thumbnail,omitempty"`
+	Spent     int64                `json:"spent_bytes"`
+	Calls     int                  `json:"calls"`
+	Video     *cloudinary.Asset    `json:"video,omitempty"`
+	Thumbnail *cloudinary.Asset    `json:"thumbnail,omitempty"`
+	Cloud     string               `json:"cloud,omitempty"`
+	Delivery  *cloudinary.Delivery `json:"delivery,omitempty"`
 }
 
 type attempt struct {
@@ -55,6 +57,7 @@ type attempt struct {
 	progress  func()
 	interrupt func()
 	send      func(context.Context, config.Config, string, string, int64, io.Reader, func()) (cloudinary.Asset, int64, error)
+	inspect   func(context.Context, string, cloudinary.Asset, cloudinary.Asset) (cloudinary.Delivery, error)
 }
 
 func (a *attempt) call(ctx context.Context, name string, extra map[string]any) (reply, *problem) {
@@ -88,6 +91,8 @@ func (a *attempt) call(ctx context.Context, name string, extra map[string]any) (
 		return res, &problem{503, res.Code}
 	case "IDEMPOTENCY_CONFLICT", "STALE_UPLOAD":
 		return res, &problem{409, res.Code}
+	case "INVALID_MEDIA_METADATA":
+		return res, &problem{422, res.Code}
 	case "UPLOAD_BUSY", "UPLOAD_RATE_LIMITED":
 		return res, &problem{429, res.Code}
 	default:
@@ -185,6 +190,24 @@ func (a *attempt) receive(ctx context.Context, reader *multipart.Reader, m metad
 	}
 	if _, err := io.Copy(io.Discard, body); err != nil {
 		return reply{}, readFailure(err)
+	}
+	if a.token != "" {
+		if access, failure := a.call(ctx, "upload_access", map[string]any{}); failure != nil {
+			return reply{}, failure
+		} else if access.Code != "OK" {
+			return reply{}, unavailable
+		}
+		delivery, err := a.inspect(ctx, a.cfg.CloudName, *a.meter.Video, *a.meter.Thumbnail)
+		switch err {
+		case nil:
+			a.meter.Cloud, a.meter.Delivery = a.cfg.CloudName, &delivery
+		case cloudinary.ErrMetadata:
+			return reply{}, &problem{422, "INVALID_MEDIA_METADATA"}
+		case cloudinary.ErrStream:
+			return reply{}, &problem{422, "MEDIA_NOT_STREAMABLE"}
+		default:
+			return reply{}, storageFailure
+		}
 	}
 	result, failure := a.call(ctx, "complete_upload", map[string]any{"p_result": a.meter})
 	if failure != nil {
@@ -315,7 +338,8 @@ func Upload(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
 			apperror.WriteCode(w, 429, "UPLOAD_RATE_LIMITED", nil)
 			return
 		}
-		a := attempt{cfg: cfg, actor: p, key: strings.ToLower(single(r.Header, "Idempotency-Key")), send: cloudinary.Upload}
+		a := attempt{cfg: cfg, actor: p, key: strings.ToLower(single(r.Header, "Idempotency-Key")),
+			send: cloudinary.Upload, inspect: cloudinary.Inspect}
 		res, failure := a.run(w, r)
 		if failure != nil {
 			var details any
@@ -331,6 +355,8 @@ func Upload(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
 		if res.Code == "PENDING" {
 			w.Header().Set("Retry-After", "5")
 			w.WriteHeader(202)
+		} else if a.token != "" {
+			w.WriteHeader(201)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"video": map[string]string{
 			"id": res.VideoID, "upload_request_id": a.key, "status": res.Status, "embedding_status": res.Embedding,

@@ -97,8 +97,11 @@ func TestUploadFlow(t *testing.T) {
 		name, order, code string
 		calls, cleanups   int32
 	}{
-		{"normal", ok, "PENDING", 2, 0},
-		{"reverse", "hashtags caption thumbnail video", "PENDING", 2, 0},
+		{"normal", ok, "DONE", 2, 0},
+		{"reverse", "hashtags caption thumbnail video", "DONE", 2, 0},
+		{"unknown", "caption hashtags other video thumbnail", "INVALID_MULTIPART", 0, 1},
+		{"lateMoov", ok, "MEDIA_NOT_STREAMABLE", 2, 1},
+		{"metadata", ok, "INVALID_MEDIA_METADATA", 2, 1},
 		{"missing", "caption hashtags video", "INVALID_MULTIPART", 1, 1},
 		{"fifth", ok + " other", "INVALID_MULTIPART", 2, 1},
 		{"early", "caption video hashtags thumbnail", "INVALID_MULTIPART", 0, 0},
@@ -112,6 +115,9 @@ func TestUploadFlow(t *testing.T) {
 		{"storage", ok, "STORAGE_UNAVAILABLE", 1, 1},
 		{"cancel", ok, "UPLOAD_TIMEOUT", 1, 1},
 		{"replay", ok, "PENDING", 0, 0},
+		{"replayDone", ok, "DONE", 0, 0},
+		{"replayTruncated", ok, "INVALID_MULTIPART", 0, 0},
+		{"replayStale", ok, "STALE_UPLOAD", 0, 0},
 		{"replayHash", ok, "INVALID_FILE", 0, 0},
 		{"replayExtra", ok + " other", "INVALID_MULTIPART", 0, 0},
 		{"closed", ok, "DEMO_BUDGET_PAUSED", 0, 0},
@@ -155,10 +161,11 @@ func TestUploadFlow(t *testing.T) {
 					_, _ = io.WriteString(w, `{"code":"OK"}`)
 				case "complete_upload":
 					completed.Add(1)
-					if called.Load() != 0 && (args.Result.Video == nil || args.Result.Thumbnail == nil || args.Result.Spent != int64(len(video)+len(thumb))) {
+					if called.Load() != 0 && (args.Result.Video == nil || args.Result.Thumbnail == nil || args.Result.Delivery == nil || args.Result.Spent != int64(len(video)+len(thumb))) {
 						t.Error("commit accounting")
 					}
-					_, _ = fmt.Fprintf(w, `{"code":"PENDING","video_id":"%s","status":"PROCESSING","embedding_status":"PENDING"}`, key)
+					_, _ = fmt.Fprintf(w, `{"code":"%s","video_id":"%s","status":"%s","embedding_status":"PENDING"}`,
+						tc.code, key, map[bool]string{true: "PUBLISHED", false: "PROCESSING"}[tc.code == "DONE"])
 				default:
 					t.Error("unexpected RPC")
 				}
@@ -166,6 +173,18 @@ func TestUploadFlow(t *testing.T) {
 			defer db.Close()
 			cfg := config.Config{URL: db.URL, Key: "test", CloudName: "test", CloudKey: "test", CloudSecret: "test"}
 			a := attempt{cfg: cfg, key: key, actor: auth.Principal{UserID: key, SessionID: key}}
+			a.inspect = func(_ context.Context, _ string, v, thumb cloudinary.Asset) (cloudinary.Delivery, error) {
+				if called.Load() != 2 || v.Resource != "video" || thumb.Resource != "image" {
+					t.Fatal("unexpected probe")
+				}
+				switch tc.name {
+				case "lateMoov":
+					return cloudinary.Delivery{}, cloudinary.ErrStream
+				case "metadata":
+					return cloudinary.Delivery{}, cloudinary.ErrMetadata
+				}
+				return cloudinary.Delivery{Video: "video", Thumbnail: "cover"}, nil
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			a.send = func(ctx context.Context, _ config.Config, resource, id string, size int64, src io.Reader, _ func()) (cloudinary.Asset, int64, error) {
@@ -197,7 +216,7 @@ func TestUploadFlow(t *testing.T) {
 				r.Header.Set("Content-Type", strings.Replace(r.Header.Get("Content-Type"), "form-data", "mixed", 1))
 			case "bodyLimit":
 				r.ContentLength = maxBody + 1
-			case "truncated":
+			case "truncated", "replayTruncated":
 				r.Body = io.NopCloser(io.LimitReader(r.Body, r.ContentLength-20))
 			}
 			res, failure := a.run(recorder{httptest.NewRecorder()}, r)
@@ -206,7 +225,7 @@ func TestUploadFlow(t *testing.T) {
 				got = failure.code
 			}
 			if got != tc.code || called.Load() != tc.calls || cleaned.Load() != tc.cleanups ||
-				(completed.Load() == 1) != (tc.code == "PENDING") {
+				(completed.Load() == 1) != (tc.code == "PENDING" || tc.code == "DONE" || tc.name == "replayStale") {
 				t.Fatalf("got %s, calls %d cleanup %d complete %d", got, called.Load(), cleaned.Load(), completed.Load())
 			}
 		})

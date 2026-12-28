@@ -24,6 +24,7 @@ import (
 	"github.com/lestrrat-go/jwx/v2/jws"
 
 	"zexen/internal/config"
+	"zexen/internal/lib/lexical"
 )
 
 func TestConcurrentReplay(t *testing.T) {
@@ -162,8 +163,14 @@ func TestConcurrentReplay(t *testing.T) {
 		t.Log("busy", send(req, 429, "UPLOAD_BUSY"))
 	}
 	resume()
-	var timings []time.Duration
+	var timings, embeddings []time.Duration
 	for range 12 {
+		start := time.Now()
+		v := lexical.Embed("Cà phê Việt Nam, cà phê sáng", []string{"ẩm_thực", "Hà_Nội"})
+		embeddings = append(embeddings, time.Since(start))
+		if len(v) != lexical.Dimensions {
+			t.Error("missing embedding")
+		}
 		timings = append(timings, get("health"))
 		var m runtime.MemStats
 		runtime.ReadMemStats(&m)
@@ -173,6 +180,8 @@ func TestConcurrentReplay(t *testing.T) {
 	}
 	group.Wait()
 	slices.Sort(timings)
+	slices.Sort(embeddings)
+	t.Log("lexical n=12 p50", embeddings[5], "p95", embeddings[11])
 	metrics.Read(sched)
 	h := sched[0].Value.Float64Histogram()
 	var count, seen uint64

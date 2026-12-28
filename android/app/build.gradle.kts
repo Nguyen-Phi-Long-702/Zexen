@@ -22,8 +22,8 @@ android {
     }
 
     sourceSets {
-        getByName("release").java.srcDir("src/live/java")
-        getByName("debug").java.srcDir(
+        getByName("release").kotlin.srcDir("src/live/java")
+        getByName("debug").kotlin.srcDir(
             if (providers.gradleProperty("isolatedHttp").isPresent) "src/sandbox/java" else "src/live/java"
         )
     }

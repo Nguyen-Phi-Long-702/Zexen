@@ -75,9 +75,15 @@ jobs:
       - name: Tạo APK kiểm thử biệt lập
         if: github.ref == 'refs/heads/feat/android-session' || github.ref == 'refs/heads/feat/android-notice' || github.ref == 'refs/heads/feat/upload-budget-recovery'
         run: |
-          ./gradlew --no-daemon -PisolatedHttp assembleDebug assembleDebugAndroidTest
+          args=()
+          package=com.philong.zexen.sandbox
+          if [[ "$GITHUB_REF" == refs/heads/feat/upload-budget-recovery ]]; then
+            args+=(-PisolatedPlayback)
+            package=com.philong.zexen.sandbox.playback
+          fi
+          ./gradlew --no-daemon -PisolatedHttp "${args[@]}" assembleDebug assembleDebugAndroidTest
           git diff --exit-code -- app/gradle.lockfile
-          test "$(apkanalyzer manifest application-id app/build/outputs/apk/debug/app-debug.apk)" = com.philong.zexen.sandbox
+          test "$(apkanalyzer manifest application-id app/build/outputs/apk/debug/app-debug.apk)" = "$package"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
           sha256sum app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

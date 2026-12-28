@@ -41,6 +41,8 @@ class KeystoreStore @Inject constructor(@ApplicationContext private val context:
             file.clear()
         } finally {
             com.philong.zexen.media.DraftStore(context).clear()
+            val ranges = File(context.cacheDir, "video-ranges")
+            if (ranges.exists()) check(ranges.deleteRecursively())
         }
     }
 }

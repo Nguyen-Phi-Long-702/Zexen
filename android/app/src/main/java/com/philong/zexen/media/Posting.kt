@@ -65,11 +65,11 @@ internal class Posting(
 
     suspend fun send(d: Draft): Outcome {
         require(d.owner == owner.userId && d.session == sessions.sessionFor(owner) && !d.cancel)
-        if (!store.valid(d)) return Outcome.Missing
         if (d.submitted) {
             val state = checkStatus(d)
             if (state != Outcome.Failed) return state
         }
+        if (!store.valid(d)) return Outcome.Missing
         if (warm.connect() != 200 || warm.policy()?.upload != true) return Outcome.Paused
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("caption", d.caption)

@@ -30,7 +30,8 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".sandbox"
+            applicationIdSuffix = if (providers.gradleProperty("isolatedPlayback").isPresent &&
+                providers.gradleProperty("isolatedHttp").isPresent) ".sandbox.playback" else ".sandbox"
         }
         release {
             isDebuggable = false

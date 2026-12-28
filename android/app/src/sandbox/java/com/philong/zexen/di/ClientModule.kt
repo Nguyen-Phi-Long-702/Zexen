@@ -33,6 +33,7 @@ object ClientModule {
                 }
                 "ready" -> 200 to """{"status":"ready","runtime_policy":{"version":"$review",
                     "upload_allowed":true,"playback_allowed":false,"lease_ttl_seconds":60}}"""
+                "feed" -> error(503, "DEMO_BUDGET_PAUSED")
                 "upload" -> {
                     val id = requireNotNull(request.header("Idempotency-Key"))
                     val body = requireNotNull(request.body) as okhttp3.MultipartBody
@@ -73,12 +74,18 @@ object ClientModule {
                         email == "offline" -> throw java.net.UnknownHostException()
                         email == "timeout" -> throw java.net.SocketTimeoutException()
                         else -> {
-                            if (field("refresh_token") == null) {
+                            val restored = field("refresh_token")?.split('|')
+                            if (restored == null) {
                                 session = UUID.randomUUID()
                                 user = UUID.nameUUIDFromBytes((email ?: "google$google").toByteArray())
+                                end = Instant.now().plusSeconds(3600)
+                            } else if (restored.size == 5 && restored[0] == "fixture" && restored[2] == field("session_id")) {
+                                user = UUID.fromString(restored[1])
+                                session = UUID.fromString(restored[2])
+                                end = Instant.parse(restored[3])
                             }
                             (if (registration == null) 200 else 201) to """{"user":{"id":"$user","username":"fixture","display_name":"Tài khoản thử","avatar_url":null},
-                                "session":{"access_token":"${UUID.randomUUID()}","refresh_token":"${UUID.randomUUID()}",
+                                "session":{"access_token":"${UUID.randomUUID()}","refresh_token":"fixture|$user|$session|$end|${UUID.randomUUID()}",
                                 "session_id":"$session","expires_in":120,"app_expires_at":"$end"}}"""
                         }
                     }
@@ -113,5 +120,5 @@ object ClientModule {
     private val attempt = AtomicInteger()
     private var user = UUID.randomUUID()
     private var session = UUID.randomUUID()
-    private val end = Instant.now().plusSeconds(3600)
+    private var end = Instant.now().plusSeconds(3600)
 }

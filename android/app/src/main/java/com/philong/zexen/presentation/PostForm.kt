@@ -26,6 +26,20 @@ internal fun PostForm(
     var removedPost by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf(false) }
     var task by remember { mutableStateOf<Job?>(null) }
+    var verifying by remember { mutableStateOf(saved != null) }
+    LaunchedEffect(saved) {
+        if (saved != null) {
+            sessions.track(owner, currentCoroutineContext().job)
+            val validCopy = withContext(Dispatchers.IO) { store.valid(saved) }
+            if (!validCopy && !saved.submitted) outcome = Outcome.Missing
+        }
+        verifying = false
+    }
+    if (verifying) {
+        CircularProgressIndicator()
+        Text("Đang kiểm tra bản nháp")
+        return
+    }
     val scope = rememberCoroutineScope()
     val text = normalizePost(caption)
     val parsed = parseTags(tags)
@@ -67,7 +81,7 @@ internal fun PostForm(
                 }
                 removedPost = current.submitted
                 outcome = status
-                if (action == Outcome.Saved) exit()
+                if (action == Outcome.Saved || action == Outcome.Removed) exit()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
@@ -121,7 +135,7 @@ internal fun PostForm(
                 Text("Tôi đã đọc thông báo và có quyền đăng video.")
             }
             Button({ act(Outcome.Sending) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                enabled = valid && accepted) { Text(if (sent) "Thử tải lại" else "Đăng video") }
+                enabled = valid && accepted && outcome != Outcome.Missing) { Text(if (sent) "Thử tải lại" else "Đăng video") }
         } else Text("Chưa mở đăng video. Bạn vẫn có thể lưu bản nháp.")
         if (draft == null) TextButton({ act(Outcome.Saved) }, enabled = valid) { Text("Lưu bản nháp") }
         else if (!sent) TextButton({ act(Outcome.Removed) }) { Text("Bỏ bản nháp") }

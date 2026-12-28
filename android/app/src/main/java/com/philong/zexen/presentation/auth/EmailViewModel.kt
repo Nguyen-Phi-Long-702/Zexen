@@ -76,6 +76,7 @@ class EmailViewModel @Inject constructor(
     val state = current.asStateFlow()
     private var selectedGoogleId: String? = null
     internal val warm = WarmUp(health)
+    internal val watches = com.philong.zexen.media.WatchSender(viewModelScope, sessions) { mediaClient }
     @Inject lateinit var mediaClient: okhttp3.OkHttpClient
     private var connecting: Job? = null
     private val connection = MutableStateFlow<Int?>(null)

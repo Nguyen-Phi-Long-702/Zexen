@@ -153,7 +153,8 @@ internal class PlaybackController(
     private fun current(key: PlaybackKey) = state.current == key &&
         sessions.active(key.owner) && sessions.mediaGeneration == key.generation
 
-    suspend fun attach(key: PlaybackKey, url: String, view: SurfaceView, error: () -> Unit) {
+    suspend fun attach(key: PlaybackKey, url: String, view: SurfaceView,
+                       changed: (Boolean) -> Unit, ended: () -> Unit, error: () -> Unit) {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (!sessions.active(key.owner) || sessions.mediaGeneration != key.generation) return
         detach()
@@ -194,6 +195,14 @@ internal class PlaybackController(
                 player = it
             }
         val callback = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (current(key)) changed(isPlaying)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (current(key) && playbackState == Player.STATE_ENDED) ended()
+            }
+
             override fun onPlayerError(failure: PlaybackException) {
                 if (current(key)) error()
             }

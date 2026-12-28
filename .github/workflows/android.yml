@@ -82,7 +82,8 @@ jobs:
       - name: Kiểm tra trên Android
         if: github.ref == 'refs/heads/feat/android-session'
         run: |
-          sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          sudo chown "$USER" /dev/kvm
           sdkmanager 'system-images;android-35;default;x86_64' 'emulator'
           echo no | avdmanager create avd -n isolated -k 'system-images;android-35;default;x86_64'
           "$ANDROID_HOME/emulator/emulator" -avd isolated -no-window -no-snapshot -no-audio -gpu swiftshader_indirect > "$RUNNER_TEMP/avd.log" 2>&1 &
@@ -93,7 +94,7 @@ jobs:
           adb shell am instrument -w com.philong.zexen.sandbox.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/results"
           grep -E '^OK \([1-9][0-9]* tests?\)' "$RUNNER_TEMP/results"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: github.ref == 'refs/heads/feat/android-session' && contains(github.event.head_commit.message, 'Pixel')
+        if: github.ref == 'refs/heads/feat/android-session'
         with:
           name: sandbox
           path: android/app/build/outputs/apk/debug/app-debug.apk

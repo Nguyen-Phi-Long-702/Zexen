@@ -37,6 +37,7 @@ type counter struct {
 	bucket  *rate.Limiter
 	times   []time.Time
 	intents []string
+	pending int
 }
 
 type Limiter struct {
@@ -51,14 +52,51 @@ func NewLimiter() *Limiter {
 
 // Kiểm mọi khóa trước khi trừ lượt để một lỗi không làm mất quota khóa khác.
 func (l *Limiter) Reserve(charges ...Charge) time.Duration {
-	return l.reserve("", charges...)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.reserve("", false, charges...)
 }
 
 func (l *Limiter) ReserveUpload(actor, kind, id string) time.Duration {
 	if id == "" || (kind != "VIDEO" && kind != "AVATAR") {
 		return time.Second
 	}
-	return l.reserve(id, Charge{Rule{kind, 5, time.Hour}, actor, 1})
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.reserve(id, false, Charge{Rule{kind, 5, time.Hour}, actor, 1})
+}
+
+func PeerIP(r *http.Request) string {
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return ip
+}
+
+var loginRule = Rule{"login", 5, 15 * time.Minute}
+
+// Giữ chỗ IP trong lúc xác minh chữ ký Google. Chỉ ghi cửa sổ và trừ
+// bucket khi đã biết toàn bộ khóa, kể cả khi không xác minh được subject.
+func (l *Limiter) ReserveLogin(ip string, identify func() string) time.Duration {
+	peer := Charge{loginRule, "ip:" + ip, 1}
+	l.mu.Lock()
+	if wait := l.reserve("", true, peer); wait > 0 {
+		l.mu.Unlock()
+		return wait
+	}
+	c := l.keys[key{peer.Rule, peer.Principal}]
+	c.pending++
+	l.mu.Unlock()
+
+	id := identify()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	c.pending--
+	if id == "" {
+		return l.reserve("", false, peer)
+	}
+	return l.reserve("", false, peer, Charge{loginRule, id, 1})
 }
 
 func (l *Limiter) ReserveRefresh(ip, session string) time.Duration {
@@ -85,9 +123,7 @@ func (l *Limiter) ReserveUser(pattern, actor string, items int) time.Duration {
 	return l.Reserve(Charge{rule, actor, 1})
 }
 
-func (l *Limiter) reserve(intent string, charges ...Charge) time.Duration {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+func (l *Limiter) reserve(intent string, hold bool, charges ...Charge) time.Duration {
 	now := l.now()
 	counts := make(map[key]int, len(charges))
 	for _, c := range charges {
@@ -113,6 +149,9 @@ func (l *Limiter) reserve(intent string, charges ...Charge) time.Duration {
 		if intent != "" && slices.Contains(c.intents, intent) {
 			return 0
 		}
+		if c.pending > 0 && len(c.times)+count+c.pending > k.Limit {
+			retry = max(retry, time.Second)
+		}
 		if excess := len(c.times) + count - k.Limit; excess > 0 {
 			retry = max(retry, c.times[excess-1].Add(k.Window).Sub(now))
 		}
@@ -129,6 +168,9 @@ func (l *Limiter) reserve(intent string, charges ...Charge) time.Duration {
 			var wait time.Duration
 			if len(c.times) != 0 {
 				wait = c.times[len(c.times)-1].Add(k.Window).Sub(now)
+			}
+			if c.pending > 0 {
+				wait = max(wait, time.Second)
 			}
 			if wait <= 0 && c.bucket.TokensAt(now) >= float64(k.Limit) {
 				delete(l.keys, k)
@@ -152,6 +194,9 @@ func (l *Limiter) reserve(intent string, charges ...Charge) time.Duration {
 			speed := rate.Limit(float64(k.Limit) / k.Window.Seconds())
 			c = &counter{bucket: rate.NewLimiter(speed, k.Limit)}
 			l.keys[k] = c
+		}
+		if hold {
+			continue
 		}
 		c.bucket.AllowN(now, count)
 		if intent != "" {
@@ -179,13 +224,14 @@ func (l *Limiter) Public(next http.Handler) http.Handler {
 			apperror.Write(w, 431)
 			return
 		}
-		ip, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			ip = r.RemoteAddr
-		}
-		wait := l.Reserve(Charge{Rule{"public", 100, time.Minute}, ip, 1})
-		if !Allow(w, wait, "RATE_LIMITED") {
-			return
+		switch r.Method + " " + r.URL.Path {
+		case "POST /api/v1/auth/login", "POST /api/v1/auth/google", "POST /api/v1/auth/register",
+			"POST /api/v1/auth/challenge", "POST /api/v1/auth/refresh":
+		default:
+			wait := l.Reserve(Charge{Rule{"public", 100, time.Minute}, PeerIP(r), 1})
+			if !Allow(w, wait, "RATE_LIMITED") {
+				return
+			}
 		}
 		if _, ok := Query(w, r); ok {
 			next.ServeHTTP(w, r)

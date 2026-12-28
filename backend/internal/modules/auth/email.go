@@ -7,11 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"math"
-	"net"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -78,7 +75,6 @@ func Email(cfg config.Config, limiter *middleware.Limiter, register bool) http.H
 		w.Header().Set("Cache-Control", "no-store")
 		var in login
 		var reg registration
-		rule := middleware.Rule{Name: "login", Limit: 5, Window: 15 * time.Minute}
 		if register {
 			if !middleware.ReadJSON(w, r, &reg) {
 				return
@@ -89,7 +85,6 @@ func Email(cfg config.Config, limiter *middleware.Limiter, register bool) http.H
 				return
 			}
 			in = login{reg.Email, reg.Password, &reg.Notice}
-			rule = middleware.Rule{Name: "register", Limit: 3, Window: time.Hour}
 		} else if !middleware.ReadJSON(w, r, &in) {
 			return
 		}
@@ -98,19 +93,18 @@ func Email(cfg config.Config, limiter *middleware.Limiter, register bool) http.H
 			apperror.Write(w, 422)
 			return
 		}
-		ip, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			ip = r.RemoteAddr
-		}
-		key := hash(email)
+		ip := middleware.PeerIP(r)
+		var key string
+		var wait time.Duration
 		if register {
 			key = hash(reg.Invitation)
+			rule := middleware.Rule{Name: "register", Limit: 3, Window: time.Hour}
+			wait = limiter.Reserve(middleware.Charge{Rule: rule, Principal: "ip:" + ip, Count: 1},
+				middleware.Charge{Rule: rule, Principal: "invite:" + key, Count: 1})
+		} else {
+			wait = limiter.ReserveLogin(ip, func() string { return "email:" + hash(email) })
 		}
-		wait := limiter.Reserve(middleware.Charge{Rule: rule, Principal: "ip:" + ip, Count: 1},
-			middleware.Charge{Rule: rule, Principal: "id:" + key, Count: 1})
-		if wait > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-			apperror.Write(w, 429)
+		if !middleware.Allow(w, wait, "RATE_LIMITED") {
 			return
 		}
 		ctx := r.Context()

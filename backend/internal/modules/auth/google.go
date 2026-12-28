@@ -6,10 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
-	"math"
-	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -63,34 +60,15 @@ func googleKeys(ctx context.Context, keys *json.RawMessage) bool {
 	return true
 }
 
-func allowGoogle(w http.ResponseWriter, r *http.Request, limiter *middleware.Limiter, subject string, challenge bool) bool {
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		ip = r.RemoteAddr
-	}
-	rule := middleware.Rule{Name: "google", Limit: 5, Window: 15 * time.Minute}
-	principal := "ip:" + ip
-	if challenge {
-		rule.Name, rule.Limit = "challenge", 10
-	} else if subject != "" {
-		principal = "sub:" + hash(subject)
-	}
-	wait := limiter.Reserve(middleware.Charge{Rule: rule, Principal: principal, Count: 1})
-	if wait > 0 {
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		apperror.Write(w, 429)
-		return false
-	}
-	return true
-}
-
 func Challenge(cfg config.Config, limiter *middleware.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if r.ContentLength != 0 && !middleware.ReadJSON(w, r, &struct{}{}) {
 			return
 		}
-		if !allowGoogle(w, r, limiter, "", true) {
+		rule := middleware.Rule{Name: "challenge", Limit: 10, Window: 15 * time.Minute}
+		wait := limiter.Reserve(middleware.Charge{Rule: rule, Principal: "ip:" + middleware.PeerIP(r), Count: 1})
+		if !middleware.Allow(w, wait, "RATE_LIMITED") {
 			return
 		}
 		var raw [32]byte
@@ -121,11 +99,36 @@ func google(cfg config.Config, limiter *middleware.Limiter, fetch func(context.C
 			apperror.Write(w, 422)
 			return
 		}
-		if !allowGoogle(w, r, limiter, "", false) {
-			return
-		}
 		ctx := r.Context()
 		digest := hash(in.Nonce)
+		var claims googleClaims
+		var status int
+		wait := limiter.ReserveLogin(middleware.PeerIP(r), func() string {
+			var payload []byte
+			payload, status = signedPayload(in.Token, true, func(keys *json.RawMessage) bool { return fetch(ctx, keys) })
+			if status != 0 {
+				return ""
+			}
+			if json.Unmarshal(payload, &claims) != nil ||
+				(claims.Issuer != "https://accounts.google.com" && claims.Issuer != "accounts.google.com") ||
+				claims.Audience != googleAudience || claims.Expiry <= time.Now().Unix() || claims.Nonce != digest ||
+				strings.TrimSpace(claims.Subject) == "" || !claims.Verified || !middleware.ValidEmail(claims.Email) {
+				status = 401
+				return ""
+			}
+			return "google:" + hash(claims.Subject)
+		})
+		if !middleware.Allow(w, wait, "RATE_LIMITED") {
+			return
+		}
+		if status == 503 {
+			apperror.Write(w, 503)
+			return
+		}
+		if status != 0 {
+			apperror.WriteCode(w, 401, "INVALID_TOKEN", nil)
+			return
+		}
 		var consumed bool
 		args := map[string]string{"p_id": in.ID, "p_nonce_hash": digest}
 		if cfg.Publishable == "" || supabase.Admin(ctx, cfg, "POST", "/rest/v1/rpc/consume_auth_challenge", args, &consumed) != nil {
@@ -134,22 +137,6 @@ func google(cfg config.Config, limiter *middleware.Limiter, fetch func(context.C
 		}
 		if !consumed {
 			apperror.WriteCode(w, 401, "INVALID_TOKEN", nil)
-			return
-		}
-		payload, status := signedPayload(in.Token, true, func(keys *json.RawMessage) bool { return fetch(ctx, keys) })
-		if status == 503 {
-			apperror.Write(w, 503)
-			return
-		}
-		var claims googleClaims
-		if status != 0 || json.Unmarshal(payload, &claims) != nil ||
-			(claims.Issuer != "https://accounts.google.com" && claims.Issuer != "accounts.google.com") ||
-			claims.Audience != googleAudience || claims.Expiry <= time.Now().Unix() || claims.Nonce != digest ||
-			strings.TrimSpace(claims.Subject) == "" || !claims.Verified || !middleware.ValidEmail(claims.Email) {
-			apperror.WriteCode(w, 401, "INVALID_TOKEN", nil)
-			return
-		}
-		if !allowGoogle(w, r, limiter, claims.Subject, false) {
 			return
 		}
 		exchangeGoogle(ctx, w, cfg, in, claims)

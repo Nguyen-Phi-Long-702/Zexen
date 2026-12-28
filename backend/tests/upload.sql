@@ -27,7 +27,7 @@ begin
     end loop;
     for fn in select oid from pg_proc where pronamespace='public'::regnamespace and proname in
         ('reserve_upload','complete_upload','fail_upload','settle_upload','upload_access','record_usage_review',
-         'get_runtime_policy','video_search_vector') loop
+         'get_runtime_policy','video_search_vector','get_upload_status') loop
         if has_function_privilege('anon',fn,'execute') or has_function_privilege('authenticated',fn,'execute')
             then raise exception 'RPC grants'; end if;
     end loop;
@@ -67,29 +67,101 @@ begin
     perform public.fail_upload(u,k,token,meter,'INVALID_FILE');
     perform public.fail_upload(u,k,token,meter,'INVALID_FILE');
     if public.reserve_upload(u,s,k,data)->>'code'<>'REPLAY' then raise exception 'unresolved'; end if;
+    result := public.get_upload_status(u,s,k);
+    if result->>'state' is distinct from 'FAILED' or result->>'cleanup_pending' is distinct from 'true'
+        or result->>'error_code' is distinct from 'INVALID_FILE' then raise exception 'failed status'; end if;
     reset role;
     if (select count(*) from public.cleanup_jobs where public_id like '%'||token||'%')<>2
         or (select outbound_bytes from public.operational_usage_daily where provider='cloudinary'
             and usage_day=(now() at time zone 'UTC')::date)<>100
         or not exists(select from public.videos where upload_request_id=k and status='FAILED') then
         raise exception 'failure accounting'; end if;
+    update public.cleanup_jobs set state='DONE' where public_id like '%'||token||'%';
     update public.upload_requests set lease_until=now()-interval '1 second',
         attempt_assets=jsonb_set(attempt_assets,'{0,resolved}','true') where request_id=k;
     result := public.reserve_upload(u,s,k,data);
     perform public.fail_upload(u,k,token,meter,'INVALID_FILE');
     token := (result->>'token')::uuid;
-    select jsonb_build_object('spent_bytes',500,'calls',2,
-        'video', (attempt_assets->1->'video')||'{"version":1}',
-        'thumbnail',(attempt_assets->1->'thumbnail')||'{"version":2}') into meter
+    select jsonb_build_object('spent_bytes',500,'calls',2,'cloud','fixture',
+        'video', (attempt_assets->1->'video')||
+            '{"asset_id":"v","version":1,"format":"mp4","bytes":100,"video":{"codec":"h264"},"duration":3,"width":360,"height":640}',
+        'thumbnail',(attempt_assets->1->'thumbnail')||
+            '{"asset_id":"t","version":2,"format":"jpg","bytes":42,"width":180,"height":320}',
+        'delivery',jsonb_build_object(
+            'video_url','https://res.cloudinary.com/fixture/video/upload/fl_original/v1/'||
+                (attempt_assets->1->'video'->>'public_id')||'.mp4',
+            'thumbnail_url','https://res.cloudinary.com/fixture/image/upload/fl_original/v2/'||
+                (attempt_assets->1->'thumbnail'->>'public_id')||'.jpg')) into meter
         from public.upload_requests where request_id=k;
-    if token is null or public.complete_upload(u,s,k,token,meter)->>'code' is distinct from 'PENDING'
-        or public.complete_upload(u,s,k,null,null)->>'status' is distinct from 'PROCESSING'
+    if token is null or public.complete_upload(u,s,k,token,meter)->>'code' is distinct from 'DONE'
         then raise exception 'retry'; end if;
+    if public.complete_upload(u,s,k,null,null)->>'status' is distinct from 'PUBLISHED'
+        or public.complete_upload(u,s,k,token,meter)->>'code' is distinct from 'STALE_UPLOAD'
+        then raise exception 'duplicate publish'; end if;
+    result := public.get_upload_status(u,s,k);
+    if result->>'state' is distinct from 'SUCCEEDED' or result->>'status' is distinct from 'PUBLISHED'
+        or result->>'cleanup_pending' is distinct from 'false' or result->>'embedding_status' is distinct from 'PENDING'
+        or result->'resource'->>'id' is distinct from result->>'video_id' or result->'resource'->>'kind'<>'VIDEO'
+        or public.get_upload_status(u,s,gen_random_uuid()) is not null then raise exception 'owner status'; end if;
     perform public.fail_upload(u,k,token,meter,'STORAGE_UNAVAILABLE');
     if exists(select from public.cleanup_jobs where public_id like '%'||token||'%')
-        or exists(select from public.videos where upload_request_id=k and (video_url is not null or status<>'PROCESSING'))
+        or (select video_count from public.users where id=u)<>1
+        or not exists(select from public.videos where upload_request_id=k and video_url=meter->'delivery'->>'video_url'
+            and status='PUBLISHED' and duration_ms=3000 and bytes=100)
         then raise exception 'lost ACK'; end if;
+    declare
+        other uuid := gen_random_uuid();
+        other_session uuid := gen_random_uuid();
+        avatar uuid := gen_random_uuid();
+    begin
+        insert into auth.users(id) values(other);
+        insert into public.users(id,username,display_name,admitted_at,notice_version,notice_accepted_at)
+            values(other,'other_fixture','Test',now(),'poc-email-v1',now());
+        insert into public.app_auth_bindings(user_id,provider,provider_subject,provenance)
+            values(other,'EMAIL',other::text,'ADMIN_REVIEW');
+        insert into public.app_sessions(session_id,user_id,provider,provider_subject,expires_at)
+            values(other_session,other,'EMAIL',other::text,now()+interval '168 hours');
+        if public.get_upload_status(other,other_session,k) is not null then raise exception 'other owner'; end if;
+        insert into public.upload_requests(user_id,request_id,kind,expected_avatar_version,metadata_hash,
+            primary_bytes,primary_sha256,state,attempt_no,attempt_token,attempt_assets)
+            values(u,avatar,'AVATAR',0,repeat('a',64),10,repeat('b',64),'SUCCEEDED',1,gen_random_uuid(),
+                '[{"avatar":{"public_id":"fixture"}}]');
+        update public.users set avatar_url='https://example.invalid/a.jpg',avatar_public_id='fixture',avatar_version=1 where id=u;
+        result := public.get_upload_status(u,s,avatar);
+        if result->'resource'->>'kind' is distinct from 'AVATAR' or result->'resource'->>'id'<>u::text
+            or result->>'avatar_url' is null or result->'status'<>'null' or result->'video_id'<>'null'
+            or result->'embedding_status'<>'null' then raise exception 'avatar status'; end if;
+        update public.users set avatar_version=2 where id=u;
+        if public.get_upload_status(u,s,avatar) ? 'avatar_url' then raise exception 'replaced avatar'; end if;
+    end;
+    k := gen_random_uuid();
+    token := (public.reserve_upload(u,s,k,data)->>'token')::uuid;
+    if token is null or public.complete_upload(u,s,k,token,meter-'delivery')->>'code'
+        is distinct from 'INVALID_MEDIA_METADATA' then raise exception 'unverified publish'; end if;
+    if public.get_upload_status(u,s,k)->>'state' is distinct from 'FAILED'
+        or (select video_count from public.users where id=u)<>1 then raise exception 'invalid state'; end if;
+    update public.upload_requests set lease_until=now()-interval '1 second' where user_id=u and request_id=k;
+    k := gen_random_uuid();
+    token := (public.reserve_upload(u,s,k,data)->>'token')::uuid;
+    update public.upload_requests set lease_until=now()-interval '1 second' where user_id=u and request_id=k;
+    if token is null or public.reserve_upload(u,s,k,data)->>'code' is distinct from 'REPLAY'
+        then raise exception 'expired unreconciled request'; end if;
+    perform public.fail_upload(u,k,token,'{"calls":0,"spent_bytes":0}','STALE_UPLOAD');
+    if (select count(*) from public.cleanup_jobs where public_id in (
+        'zexen/'||k||'/'||token||'/video','zexen/'||k||'/'||token||'/thumbnail')
+        and provider_version is null and state='PENDING')<>2 then raise exception 'missing crash inventory'; end if;
+    select jsonb_build_object('spent_bytes',500,'calls',2,
+        'video',(attempt_assets->0->'video')||'{"version":3,"asset_id":"late-video"}',
+        'thumbnail',(attempt_assets->0->'thumbnail')||'{"version":4,"asset_id":"late-cover"}')
+        into meter from public.upload_requests where user_id=u and request_id=k;
+    perform public.complete_upload(u,s,k,token,meter);
+    if public.get_upload_status(u,s,k)->>'state' is distinct from 'FAILED'
+        or public.get_upload_status(u,s,k)->>'cleanup_pending' is distinct from 'true'
+        or (select count(*) from public.cleanup_jobs where public_id like '%'||token||'%'
+            and provider_version in (3,4))<>2
+        or (select video_count from public.users where id=u)<>1 then raise exception 'late assets'; end if;
     update public.app_sessions set revoked_at=now() where session_id=s;
+    if public.get_upload_status(u,s,k) is not null then raise exception 'revoked status'; end if;
     if public.complete_upload(u,s,k,null,null)->>'code'<>'ACCESS_NOT_AVAILABLE' then raise exception 'revocation'; end if;
 end
 $$;

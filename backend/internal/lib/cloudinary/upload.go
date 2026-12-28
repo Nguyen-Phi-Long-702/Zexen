@@ -109,5 +109,10 @@ func Upload(ctx context.Context, cfg config.Config, resource, id string, size in
 		result.Bytes != size || result.Width <= 0 || result.Height <= 0 || ctx.Err() != nil {
 		return Asset{}, spent, ErrStorage
 	}
+	// Cloudinary có thể trả đối tượng audio rỗng cho clip không tiếng.
+	// Bước kiểm MP4 vẫn phải xác nhận không có track âm thanh.
+	if result.Audio != nil && result.Audio.Codec == "" {
+		result.Audio = nil
+	}
 	return result.Asset, spent, nil
 }

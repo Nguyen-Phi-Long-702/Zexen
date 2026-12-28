@@ -64,6 +64,7 @@ func TestUpload(t *testing.T) {
 		ok     bool
 	}{
 		{200, valid, true},
+		{200, strings.Replace(valid, "{", `{"audio":{},`, 1), true},
 		{200, valid + strings.Repeat(" ", (2<<20)-len(valid)), true},
 		{200, valid + strings.Repeat(" ", (2<<20)-len(valid)+1), false},
 		{500, valid, false},
@@ -97,7 +98,7 @@ func TestUpload(t *testing.T) {
 			return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 		})
 		asset, spent, err := Upload(context.Background(), cfg, "image", "expected", 4, strings.NewReader("data"), func() {})
-		if spent <= 4 || spent > 65540 || (err == nil) != tc.ok || (asset.ID != "") != tc.ok {
+		if spent <= 4 || spent > 65540 || (err == nil) != tc.ok || (asset.ID != "") != tc.ok || asset.Audio != nil {
 			t.Fatalf("status %d length %d ok %v", tc.status, len(tc.body), tc.ok)
 		}
 	}

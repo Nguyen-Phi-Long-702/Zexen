@@ -15,6 +15,17 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 8e074938eefc2d7aa231a137f6ee43dc361b8bbd
+          path: reviewed
+          persist-credentials: false
+          sparse-checkout: android
+      - name: Đối chiếu mã Android trước khi gắn bộ đo
+        run: |
+          file=app/src/main/java/com/philong/zexen/media/VideoExport.kt
+          cp "../reviewed/android/$file" "$file"
+          diff -qr . ../reviewed/android
       - uses: actions/setup-java@f2beeb24e141e01a676f977032f5a29d81c9e27e
         with:
           distribution: temurin

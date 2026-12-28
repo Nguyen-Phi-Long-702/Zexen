@@ -140,6 +140,26 @@ begin
         is distinct from 'INVALID_MEDIA_METADATA' then raise exception 'unverified publish'; end if;
     if public.get_upload_status(u,s,k)->>'state' is distinct from 'FAILED'
         or (select video_count from public.users where id=u)<>1 then raise exception 'invalid state'; end if;
+    update public.upload_requests set lease_until=now()-interval '1 second' where user_id=u and request_id=k;
+    k := gen_random_uuid();
+    token := (public.reserve_upload(u,s,k,data)->>'token')::uuid;
+    update public.upload_requests set lease_until=now()-interval '1 second' where user_id=u and request_id=k;
+    if token is null or public.reserve_upload(u,s,k,data)->>'code' is distinct from 'REPLAY'
+        then raise exception 'expired unreconciled request'; end if;
+    perform public.fail_upload(u,k,token,'{"calls":0,"spent_bytes":0}','STALE_UPLOAD');
+    if (select count(*) from public.cleanup_jobs where public_id in (
+        'zexen/'||k||'/'||token||'/video','zexen/'||k||'/'||token||'/thumbnail')
+        and provider_version is null and state='PENDING')<>2 then raise exception 'missing crash inventory'; end if;
+    select jsonb_build_object('spent_bytes',500,'calls',2,
+        'video',(attempt_assets->0->'video')||'{"version":3,"asset_id":"late-video"}',
+        'thumbnail',(attempt_assets->0->'thumbnail')||'{"version":4,"asset_id":"late-cover"}')
+        into meter from public.upload_requests where user_id=u and request_id=k;
+    perform public.complete_upload(u,s,k,token,meter);
+    if public.get_upload_status(u,s,k)->>'state' is distinct from 'FAILED'
+        or public.get_upload_status(u,s,k)->>'cleanup_pending' is distinct from 'true'
+        or (select count(*) from public.cleanup_jobs where public_id like '%'||token||'%'
+            and provider_version in (3,4))<>2
+        or (select video_count from public.users where id=u)<>1 then raise exception 'late assets'; end if;
     update public.app_sessions set revoked_at=now() where session_id=s;
     if public.get_upload_status(u,s,k) is not null then raise exception 'revoked status'; end if;
     if public.complete_upload(u,s,k,null,null)->>'code'<>'ACCESS_NOT_AVAILABLE' then raise exception 'revocation'; end if;

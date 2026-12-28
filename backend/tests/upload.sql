@@ -158,6 +158,32 @@ begin
             -- Cách ly corpus PoC cũ của đường nâng cấp trong transaction luôn rollback.
             update public.users set is_banned=true where id not in (u,other);
             declare
+                view_key uuid:=gen_random_uuid();
+                page_key uuid:=gen_random_uuid();
+                watch jsonb:=jsonb_build_array(jsonb_build_object('event_id',view_key,'video_id',vid,
+                    'event_type','watch','watch_duration_ms',3000));
+                page jsonb;
+            begin
+                update public.operational_usage_daily set playback_allowed=true where policy_version is not null;
+                page:=public.read_feed(other,other_session,page_key,null,0,10,'hybrid',false);
+                if page#>>'{videos,0,id}' is distinct from vid::text
+                    or public.read_feed(u,s,gen_random_uuid(),null,0,10,'hybrid',false)->>'empty_reason'
+                        is distinct from 'NO_CONTENT'
+                    or public.record_events(other,other_session,watch)->>'counted_views' is distinct from '1'
+                    then raise exception 'upload to viewer'; end if;
+                if public.record_events(other,other_session,watch)->>'duplicates' is distinct from '1'
+                    or public.read_feed(other,other_session,page_key,null,0,10,'hybrid',false)#>>'{videos,0,id}'
+                        is distinct from vid::text
+                    or public.read_feed(other,other_session,gen_random_uuid(),null,0,10,'hybrid',false)->>'empty_reason'
+                        is distinct from 'ALL_SEEN'
+                    then raise exception 'lost ACK or session cutoff'; end if;
+                perform public.change_video(u,s,vid,'OWNER',true,null);
+                if public.read_feed(other,other_session,page_key,null,0,10,'hybrid',false)->>'empty_reason'
+                    is distinct from 'EXHAUSTED' then raise exception 'stale visibility'; end if;
+                raise exception sqlstate 'ZX029';
+            exception when sqlstate 'ZX029' then null;
+            end;
+            declare
                 watch jsonb:=jsonb_build_object('event_id',gen_random_uuid(),'video_id',vid,
                     'event_type','watch','watch_duration_ms',3000);
                 short_view jsonb:=watch||jsonb_build_object('event_id',gen_random_uuid(),

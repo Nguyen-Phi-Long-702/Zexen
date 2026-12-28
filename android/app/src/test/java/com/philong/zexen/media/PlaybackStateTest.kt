@@ -7,8 +7,9 @@ import org.junit.Test
 
 class PlaybackStateTest {
     @Test fun onlyVersionedCdn() {
-        val url = "https://res.cloudinary.com/demo/video/upload/v123/clip.mp4"
-        assertTrue(assetVersion(url) == "/demo/video/upload/v123/clip.mp4")
+        val url = "https://res.cloudinary.com/demo/video/upload/fl_original/v123/clip.mp4"
+        assertTrue(assetVersion(url) == "/demo/video/upload/fl_original/v123/clip.mp4")
+        assertTrue(assetVersion(url.replace("fl_original/", "")) == null)
         for (bad in listOf(url.replace("https", "http"), url.replace("v123/", ""),
             url.replace(".com", ".com.invalid"), url + "?token=bad")) {
             assertTrue(assetVersion(bad) == null)

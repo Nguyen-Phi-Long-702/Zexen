@@ -38,8 +38,9 @@ internal fun assetVersion(url: String): String? {
         address.username.isNotEmpty() || address.password.isNotEmpty() || address.query != null ||
         address.fragment != null || address.toString() != url) return null
     val path = address.pathSegments
-    if (path.size < 5 || path[0].isEmpty() || path[1] != "video" || path[2] != "upload" ||
-        !path[3].matches(Regex("v[1-9][0-9]*")) || !path.last().endsWith(".mp4")) return null
+    if (path.size < 6 || path[0].isEmpty() || path[1] != "video" || path[2] != "upload" ||
+        path[3] != "fl_original" || !path[4].matches(Regex("v[1-9][0-9]*")) ||
+        !path.last().endsWith(".mp4")) return null
     return address.encodedPath
 }
 
@@ -113,6 +114,8 @@ internal class PlaybackController(
     private var cache: SimpleCache? = null
     private var database: StandaloneDatabaseProvider? = null
     private var partition: String? = null
+    private var lastVideo: String? = null
+    private var resumeAt = 0L
     @Volatile private var checked = false
 
     fun foreground(active: Boolean) {
@@ -128,6 +131,11 @@ internal class PlaybackController(
     }
 
     fun detach() {
+        state.current?.let { key ->
+            lastVideo = key.video
+            resumeAt = player?.takeIf { it.currentMediaItem?.mediaId == key.video &&
+                it.playbackState != Player.STATE_ENDED }?.currentPosition ?: 0L
+        }
         state.switch(null)
         checked = false
         player?.let { p ->
@@ -211,6 +219,7 @@ internal class PlaybackController(
         p.addListener(callback)
         p.setVideoSurfaceView(view)
         p.setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(item))
+        if (lastVideo == key.video && resumeAt > 0L) p.seekTo(resumeAt)
         p.prepare()
         p.playWhenReady = state.ready(key)
     }

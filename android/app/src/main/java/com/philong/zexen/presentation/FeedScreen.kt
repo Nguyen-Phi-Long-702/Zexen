@@ -1,6 +1,11 @@
 package com.philong.zexen.presentation
 
 import android.os.SystemClock
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -73,6 +78,25 @@ private fun Timeline(model: EmailViewModel, owner: Owner, replay: Boolean, exit:
     var run by remember { mutableIntStateOf(0) }
     val clock = remember(current?.id, run) { current?.let { WatchClock(it.id, it.duration) } }
     val activeClock by rememberUpdatedState(clock)
+    var offline by remember { mutableStateOf(false) }
+    DisposableEffect(owner) {
+        val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
+        val handler = Handler(Looper.getMainLooper())
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: Network) {
+                offline = true
+            }
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                val online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (offline && online && foreground) model.watches.flush(owner, true)
+                offline = !online
+            }
+        }
+        offline = connectivity.activeNetwork == null
+        connectivity.registerDefaultNetworkCallback(callback, handler)
+        onDispose { connectivity.unregisterNetworkCallback(callback) }
+    }
     fun finish(watch: WatchClock?) {
         watch?.finish(SystemClock.elapsedRealtime())?.let { model.watches.offer(owner, it) }
     }
@@ -193,6 +217,11 @@ private fun Timeline(model: EmailViewModel, owner: Owner, replay: Boolean, exit:
             Icon(painterResource(R.drawable.arrow_back), "Quay lại", tint = Color.White)
         }
         Text("Dành cho bạn", Modifier.align(Alignment.TopCenter).padding(top = 14.dp), color = Color.White)
+        if (offline) Text("Ngoại tuyến", Modifier.align(Alignment.TopCenter).padding(top = 52.dp),
+            color = Color.White)
+        if (need && cursor != null && error == null) {
+            Text("Đang tải thêm video…", Modifier.align(Alignment.BottomCenter).padding(8.dp), color = Color.White)
+        }
         Column(Modifier.align(Alignment.Center).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (failed) {
                 Text("Chưa phát được video.", color = Color.White)

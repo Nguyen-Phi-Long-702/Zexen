@@ -155,6 +155,8 @@ begin
             hold text;
             second_hold text;
         begin
+            -- Cách ly corpus PoC cũ của đường nâng cấp trong transaction luôn rollback.
+            update public.users set is_banned=true where id not in (u,other);
             declare
                 task jsonb;
                 key uuid;
@@ -196,6 +198,43 @@ begin
                     then raise exception 'missing ban invalidation'; end if;
                 raise exception sqlstate 'ZX015';
             exception when sqlstate 'ZX015' then null;
+            end;
+            declare
+                batch jsonb;
+                top_id uuid;
+            begin
+                if public.feed_candidates(u,now(),false,'popular')->>'initial_empty_reason' is distinct from 'NO_CONTENT'
+                    then raise exception 'own clip'; end if;
+                batch:=public.feed_candidates(other,now(),false,'hybrid');
+                if batch#>>'{items,0,id}' is distinct from vid::text or batch->>'cold_start' is distinct from 'true'
+                    then raise exception 'cold clip'; end if;
+                insert into public.watch_events(event_id,user_id,video_id,event_type,watch_duration_ms,video_duration_ms)
+                    values(gen_random_uuid(),other,vid,'skip',0,3000);
+                if public.feed_candidates(other,now(),false,'popular')->>'initial_empty_reason' is distinct from 'ALL_SEEN'
+                    or public.feed_candidates(other,now(),true,'popular')#>>'{items,0,id}' is distinct from vid::text
+                    or not exists(select from public.feed_rows(other,batch->'items',0,10) where dto->>'id'=vid::text)
+                    then raise exception 'seen or replay'; end if;
+                update public.watch_events set received_at=now()-interval '24 hours' where user_id=other;
+                if public.feed_candidates(other,now(),false,'popular')#>>'{items,0,id}' is distinct from vid::text
+                    then raise exception '24h boundary'; end if;
+                insert into public.blocks(blocker_id,blocked_user_id) values(other,u);
+                if exists(select from public.feed_rows(other,batch->'items',0,10)) then raise exception 'blocked row'; end if;
+                delete from public.blocks where blocker_id=other;
+                update public.videos set view_count=100 where id=vid;
+                -- Chỉ tạo các dòng tạm có FK hoãn trong khối luôn rollback.
+                insert into public.videos(id,user_id,upload_request_id,caption,hashtags,status,video_url,thumbnail_url,
+                    cloudinary_public_id,thumbnail_public_id,duration_ms,bytes,width,height,codec,created_at)
+                    select gen_random_uuid(),u,gen_random_uuid(),'Test','{}','PUBLISHED','https://a','https://b',
+                        gen_random_uuid()::text,gen_random_uuid()::text,3000,100,720,1280,'h264',now()+interval '1 hour'
+                    from generate_series(1,200);
+                select id into top_id from public.videos where user_id=u order by created_at desc,id desc limit 1;
+                foreach hold in array array['popular','hybrid'] loop
+                    batch:=public.feed_candidates(other,now(),false,hold);
+                    if jsonb_array_length(batch->'items')<>200 or batch#>>'{items,0,id}' is distinct from top_id::text
+                        then raise exception 'latest 200 or tie'; end if;
+                end loop;
+                raise exception sqlstate 'ZX016';
+            exception when sqlstate 'ZX016' then null;
             end;
             if public.change_video(other,other_session,vid,'DELETE',null,null)->>'code' is distinct from 'NOT_FOUND'
                 or public.change_video(other,other_session,vid,'MODERATION',true,null)->>'code' is distinct from 'NOT_FOUND'
